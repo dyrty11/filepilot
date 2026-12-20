@@ -1,0 +1,40 @@
+name: Новый установщик
+# Собирает свой установщик FilePilotInstaller.exe и кладёт его в релиз рядом с прежним FilePilotSetup.exe (Inno Setup).
+# Прежний не заменяется: встроенное обновление программы запускает именно его. Заменить после проверки на Windows.
+# Исходники установщика лежат в репозитории dyrty11/macropilot (папка installer), версия закреплена коммитом.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Тег релиза, например v0.10.2 (пусто: последний)"
+        required: false
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: dyrty11/macropilot
+          ref: e248d6a8f39399dfd4cc31da72747f703b29c0f3
+          path: pilot-src
+      - name: Сборка и загрузка в релиз
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          TAG="$INPUT_TAG"
+          [ -n "$TAG" ] || TAG=$(gh api "repos/${GITHUB_REPOSITORY}/releases/latest" -q .tag_name)
+          VER="${TAG#v}"
+          echo "Релиз $TAG, версия $VER"
+          cp assets/icon.png pilot-src/installer/assets/app.png
+          export INSTALLER_APP=filepilot INSTALLER_VERSION="$VER" INSTALLER_ICON="$GITHUB_WORKSPACE/assets/icon.ico"
+          cargo test --release --manifest-path pilot-src/installer/Cargo.toml --lib
+          cargo build --release --manifest-path pilot-src/installer/Cargo.toml
+          cp pilot-src/installer/target/release/pilot-setup.exe FilePilotInstaller.exe
+          sha256sum FilePilotInstaller.exe > FilePilotInstaller.exe.sha256
+          cat FilePilotInstaller.exe.sha256
+          gh release upload "$TAG" FilePilotInstaller.exe FilePilotInstaller.exe.sha256 --clobber
