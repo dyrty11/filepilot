@@ -14,3 +14,6 @@ FilePilotData/
 # Rust-ядро: собирается scripts/build_native.py
 native/target/
 filepilot/_native.*
+
+# Rust-версия
+rs/target/
