@@ -45,6 +45,11 @@ fn ring(ui: &mut egui::Ui, parts: &[(f64, Color32)], size: f32) {
     }
 }
 
+fn dot(ui: &mut egui::Ui, color: Color32) {
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(12.0, 12.0), Sense::hover());
+    ui.painter().circle_filled(rect.center(), 5.0, color);
+}
+
 fn type_name(ext: &str) -> String {
     if ext == NO_EXT_LABEL {
         tr("(без расширения)", "(no extension)").to_string()
@@ -114,13 +119,13 @@ impl DiskTab {
                                 ui.vertical(|ui| {
                                     for (i, t) in top.iter().enumerate() {
                                         ui.horizontal(|ui| {
-                                            ui.colored_label(PALETTE[i % 7], "●");
+                                            dot(ui, PALETTE[i % 7]);
                                             ui.label(format!("{}  {}", t.0, human_size(t.1)));
                                         });
                                     }
                                     if rest > 0 {
                                         ui.horizontal(|ui| {
-                                            ui.colored_label(PALETTE[7], "●");
+                                            dot(ui, PALETTE[7]);
                                             ui.label(format!("{}  {}", tr("прочее", "other"), human_size(rest)));
                                         });
                                     }

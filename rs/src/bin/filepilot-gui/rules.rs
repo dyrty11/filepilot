@@ -107,7 +107,9 @@ impl RulesTab {
         }
         if std::mem::take(&mut self.auto) && !self.rules.is_empty() {
             self.load_edit(Some(0));
-            self.run(cx, true);
+            if std::env::var("FILEPILOT_AUTORUN").as_deref() != Ok("select") {
+                self.run(cx, true);
+            }
         }
         ui.label(title(tr("Правила автосортировки", "Sorting rules")));
         ui.label(muted(tr(
@@ -252,7 +254,7 @@ impl RulesTab {
                     );
                     egui::ScrollArea::vertical().max_height(260.0).show(ui, |ui| {
                         for d in items.iter().take(300) {
-                            let dest = d.dest.as_deref().map(|x| format!("  →  {x}")).unwrap_or_default();
+                            let dest = d.dest.as_deref().map(|x| format!("  ->  {x}")).unwrap_or_default();
                             let name = std::path::Path::new(&d.file).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| d.file.clone());
                             let text = format!("{name}{dest}");
                             match &d.error {

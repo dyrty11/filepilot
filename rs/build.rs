@@ -3,6 +3,13 @@
 fn main() {
     let mut res = winresource::WindowsResource::new();
     res.set_icon("icon.ico");
+    // Сведения о файле: Windows показывает их в «Свойствах», в диспетчере задач и в предупреждении SmartScreen.
+    res.set("ProductName", "FilePilot");
+    res.set("FileDescription", "FilePilot: поиск по содержимому файлов");
+    res.set("CompanyName", "dyrty11");
+    res.set("LegalCopyright", "MIT License, dyrty11");
+    res.set("OriginalFilename", "FilePilot.exe");
+    res.set("InternalName", "FilePilot");
     // Окно и консоль понимают масштаб экрана, поэтому координаты мыши не съезжают при 125% и выше.
     res.set_manifest(
         r#"<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">

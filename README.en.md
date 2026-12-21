@@ -11,16 +11,18 @@ Everything runs on your computer and the index is stored locally. Open source, M
 
 ## Features
 
-- **Full-text search** (txt, code, pdf, docx, xlsx, pptx, odt and more): filters by extension, size and age, operators right in the query (`ext:pdf bigger:5mb`), query history, a preview of the found text with highlighting, saved searches, CSV export.
+- **Full-text search** (txt, code, pdf, docx, xlsx, pptx, odt and more): filters by extension, size and age, operators right in the query (`ext:pdf bigger:5mb`), query history, a view of the found text with highlighting, saved searches, CSV export.
 - **Duplicates**: compared by content, list export to CSV. Choose which copy to keep (oldest, newest, shortest path). Files only go to the Recycle Bin, and at least one copy always stays in every group.
-- **File actions**: right-click or Delete on a found file and in "Largest files": move to the Recycle Bin (with confirmation), move, copy, rename.
-- **Disk map**: largest files, folders and file types, with a donut chart and CSV export of the table.
+- **File actions**: right-click a found file or one in "Largest files": Recycle Bin (with confirmation), move, copy, rename. The index updates immediately.
+- **Disk map**: largest files, folders and file types, with a donut chart.
 - **Auto-sorting rules**: move, archive to zip or send to the Recycle Bin by folder, extension, name pattern and file age. "Dry run" shows the result before you apply it. There is no permanent delete.
-- **Tray and hotkey** ("Window" menu, off by default): closing hides the window in the tray, Ctrl+Alt+F opens the search from any program.
-- **Index**: add folders by dragging them into the window, auto-index on start, background refresh on a timer (15 minutes, hour, 6 hours), exclusions (folders and name masks), cancel, clear. "Compact index" frees disk space. A whole drive is safe to index: system folders, AppData and OneDrive placeholders are skipped, and priority is low.
-- **Russian and English UI**: chosen from the system language or with the "Language / Язык" button.
-- **Updates**: a check once a day, one-click install, and a "What's new" window after updating.
-- **Privacy**: your files, index and paths are never sent anywhere. The only network request is the update check on GitHub (can be turned off).
+- **Tray and hotkey** Ctrl+Alt+F (Settings): closing hides the window in the tray, the hotkey opens search from any program.
+- **Index**: add folders by dragging them into the window, auto-index on start, background refresh on a timer (15 minutes, hour, 6 hours), exclusions (folders and name masks), cancel, clear and compact. A whole drive is safe to index: system folders, AppData and OneDrive placeholders are skipped, and priority is low.
+- **Russian and English interface**: chosen by system language or in Settings.
+- **Updates**: a daily check, one-click install with SHA-256 verification.
+- **Privacy**: files, index and paths are never sent anywhere. The only network request is the update check on GitHub (can be turned off).
+
+Version 1.0 is a from-scratch rewrite in Rust: one small exe, no Python or Qt. The index and settings of earlier versions are picked up automatically. Command-line commands (`filepilot search` and others) are not in 1.0 yet.
 
 | Duplicates | Disk map |
 |---|---|
@@ -41,7 +43,7 @@ SHA-256 checksums are in [`SHA256SUMS.txt`](https://github.com/dyrty11/filepilot
 Get-FileHash .\FilePilotSetup.exe -Algorithm SHA256
 ```
 
-Windows SmartScreen may show an "Unknown publisher" warning: the installer is not code-signed yet. Compare the checksum, then click "More info" → "Run anyway". The source is open and the EXE is built by GitHub Actions from this repository.
+Windows SmartScreen may say "Windows protected your PC". That happens with any exe that has no paid digital signature and does not mean there is a virus inside. Compare the hash, then click "More info" → "Run anyway". The source code is open and the exe is built by GitHub Actions from this repository.
 
 ## Quick start
 
@@ -62,49 +64,20 @@ Operators override the "Filters" panel. A quoted phrase is searched as is: `"ext
 
 ## Updates
 
-Once a day (turn it off in the "Updates" menu → "Check on start") the app makes one request to GitHub and offers to install a new version if there is one. The installer is downloaded only from github.com, verified against the SHA-256 in `SHA256SUMS.txt` and run over the current version; your data is not touched. After updating, the app shows a notification and a "What's new" window. The portable version and running from source only open the release page.
+Once a day (can be turned off in Settings) the program makes one request to GitHub and offers to install a new version if there is one. The archive is downloaded only from github.com, checked against the SHA-256 in `SHA256SUMS.txt`, then the exe is replaced and the program asks for a restart. Your data is untouched.
 
 ## For developers
 
-Regular users do not need this: the installer above is enough. This part covers running from source, using the app from a terminal and building a release.
-
-### Run from source
+The code is in `rs/`. The core (`rs/src/*.rs`: SQLite FTS5 index, search, duplicates, disk map, rules, updates) runs without a window and without Windows; the window is built with egui (`rs/src/bin/filepilot-gui`).
 
 ```
-python -m venv .venv
-.venv\Scripts\activate
-pip install -r requirements.txt
-python -m filepilot
+cd rs
+cargo test --lib --no-default-features   # core
+cargo run                                # window (Windows, Linux)
 ```
 
-### Command line
-
-```
-python -m filepilot folders add "C:\Users\You\Documents"
-python -m filepilot index
-python -m filepilot search "contract 2024" --ext pdf,docx --older 30
-python -m filepilot search "contract ext:pdf bigger:1mb"   # operators work here too
-python -m filepilot search "contract" --folder "C:\Users\You\Documents\Work"
-python -m filepilot exclude add node_modules "*.tmp"
-python -m filepilot dupes
-python -m filepilot stats
-python -m filepilot optimize             # compact the index
-python -m filepilot top
-python -m filepilot rules run            # dry run
-python -m filepilot rules run --apply    # apply
-```
-
-Command-line messages are currently in Russian.
-
-### Build and tests
-
-`build.bat` installs dependencies, runs the tests, builds `dist\FilePilot` (PyInstaller), a portable zip and, if Inno Setup is installed, the installer. It prints the SHA-256 at the end. A GitHub release builds itself: a `v*` tag runs `.github/workflows/release.yml`. Screenshots for this README are made by `scripts/make_screenshots.py`.
-
-```
-pip install pytest
-pytest
-```
+Releases are built by `.github/workflows/rust-release.yml` (manual run, the version must match `rs/Cargo.toml`): `FilePilot-App.zip`, `FilePilot-Portable.zip`, the installer and `SHA256SUMS.txt`. The `filepilot/` and `native/` folders are the earlier Python version (up to 0.10.2), kept for history.
 
 ## License
 
-MIT, see [LICENSE](LICENSE). The UI uses PySide6 (Qt) under LGPLv3, see [THIRD_PARTY.md](THIRD_PARTY.md).
+MIT, see [LICENSE](LICENSE). Rust libraries: see `cargo tree`; the earlier Python version used PySide6 (LGPLv3), see [THIRD_PARTY.md](THIRD_PARTY.md).
