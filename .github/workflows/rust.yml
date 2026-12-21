@@ -1,0 +1,35 @@
+name: Rust-версия
+on:
+  push:
+    branches: [main]
+    paths: ["rs/**", ".github/workflows/rust.yml"]
+  pull_request:
+    paths: ["rs/**"]
+jobs:
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: rs
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rs
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets -- -D warnings
+        continue-on-error: true
+      - run: cargo test --release
+      - run: cargo build --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FilePilot-windows
+          path: rs/target/release/FilePilot.exe
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rs
+      - run: cargo test --manifest-path rs/Cargo.toml --lib --no-default-features
