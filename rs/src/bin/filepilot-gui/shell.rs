@@ -1,7 +1,5 @@
 //! Связь с системой: открыть файл, показать в Проводнике, выбрать папку и файл.
 
-use std::path::Path;
-
 pub fn open(path: &str) {
     let _ = opener::open(path);
 }
@@ -14,7 +12,7 @@ pub fn reveal(path: &str) {
 
 #[cfg(not(windows))]
 pub fn reveal(path: &str) {
-    if let Some(parent) = Path::new(path).parent() {
+    if let Some(parent) = std::path::Path::new(path).parent() {
         let _ = opener::open(parent);
     }
 }

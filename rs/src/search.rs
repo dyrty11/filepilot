@@ -311,7 +311,9 @@ mod tests {
             ("/d/отчёт.pdf", "отчёт.pdf", ".pdf", 9_000_000, 200.0, "Квартальный отчёт: продажи выросли"),
             ("/e/notes.md", "notes.md", ".md", 100, 300.0, "meeting notes about the contract"),
         ];
+        let sep = std::path::MAIN_SEPARATOR.to_string();
         for (p, n, e, s, m, c) in rows {
+            let p = p.replace('/', &sep);
             db.conn
                 .execute(
                     "INSERT INTO files(path,name,ext,size,mtime,ctime,content,indexed_at) VALUES(?1,?2,?3,?4,?5,?5,?6,1)",
@@ -360,8 +362,9 @@ mod tests {
         assert_eq!(search(&db, "bigger:1mb", &Filters::default(), 10)[0].name, "отчёт.pdf");
         assert_eq!(search(&db, "name:notes", &Filters::default(), 10).len(), 1);
         assert_eq!(search(&db, "", &Filters::default(), 10).len(), 0);
-        assert_eq!(search(&db, "contract in:/e", &Filters::default(), 10).len(), 1);
-        assert_eq!(search(&db, "contract in:/d", &Filters::default(), 10).len(), 0);
+        let sep = std::path::MAIN_SEPARATOR;
+        assert_eq!(search(&db, &format!("contract in:{sep}e"), &Filters::default(), 10).len(), 1);
+        assert_eq!(search(&db, &format!("contract in:{sep}d"), &Filters::default(), 10).len(), 0);
     }
 
     #[test]
