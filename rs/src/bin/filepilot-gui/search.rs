@@ -1,0 +1,363 @@
+//! Вкладка «Поиск»: строка запроса с операторами, фильтры, список результатов и просмотр найденного текста.
+
+use super::app::{file_menu, Cx};
+use super::jobs::Job;
+use super::shell;
+use super::theme::*;
+use super::widgets::{clip, marked_job, ranged_job};
+use eframe::egui::{self, Color32, FontId, RichText, Sense};
+use filepilot::config::{format_time, human_size};
+use filepilot::db::Db;
+use filepilot::i18n::tr;
+use filepilot::search::{self, find_matches, parse_exts, Filters, Hit};
+use filepilot::settings::SavedSearch;
+use std::time::{Duration, Instant};
+
+const ROW_H: f32 = 94.0;
+
+#[derive(Default)]
+pub struct SearchTab {
+    query: String,
+    exts: String,
+    min_kb: u64,
+    max_kb: u64,
+    older: u32,
+    newer: u32,
+    folder: String,
+    save_name: String,
+    hits: Vec<Hit>,
+    shown_query: String,
+    ran_key: Option<String>,
+    edited: Option<Instant>,
+    job: Job<Vec<Hit>>,
+    selected: Option<usize>,
+    preview: Option<(String, String)>,
+    seen_gen: u64,
+    searched: bool,
+}
+
+impl SearchTab {
+    pub fn with_query(q: String) -> SearchTab {
+        SearchTab { query: q, ..Default::default() }
+    }
+
+    fn filters(&self) -> Filters {
+        Filters {
+            exts: parse_exts(&self.exts),
+            min_kb: Some(self.min_kb).filter(|v| *v > 0),
+            max_kb: Some(self.max_kb).filter(|v| *v > 0),
+            older_days: Some(self.older).filter(|v| *v > 0),
+            newer_days: Some(self.newer).filter(|v| *v > 0),
+            folder: Some(self.folder.trim().to_string()).filter(|v| !v.is_empty()),
+            name: None,
+        }
+    }
+
+    fn key(&self, on: bool) -> String {
+        format!("{}|{:?}", self.query, if on { Some(self.filters()) } else { None })
+    }
+
+    fn run(&mut self, cx: &mut Cx) {
+        let key = self.key(cx.settings.filters_enabled);
+        if self.job.running() {
+            return; // после завершения запрос уйдёт заново, если он изменился
+        }
+        let (q, f) = (self.query.clone(), if cx.settings.filters_enabled { self.filters() } else { Filters::default() });
+        self.ran_key = Some(key);
+        self.shown_query = q.clone();
+        self.job.start(cx.ctx, move |_, _| match Db::open_default() {
+            Ok(db) => search::search(&db, &q, &f, 300),
+            Err(_) => vec![],
+        });
+    }
+
+    fn select(&mut self, i: Option<usize>, cx: &mut Cx) {
+        self.selected = i;
+        self.preview = i.and_then(|i| self.hits.get(i)).and_then(|h| search::get_content(cx.db, &h.path).map(|c| (h.path.clone(), c)));
+    }
+
+    pub fn ui(&mut self, ui: &mut egui::Ui, cx: &mut Cx) {
+        if let Some(h) = self.job.take() {
+            self.hits = h;
+            self.searched = true;
+            self.select(None, cx);
+        }
+        if self.seen_gen != *cx.data_gen {
+            self.seen_gen = *cx.data_gen;
+            self.ran_key = None;
+            self.edited = Some(Instant::now() - Duration::from_secs(1));
+        }
+        ui.horizontal(|ui| {
+            ui.label(title(tr("Поиск", "Search")));
+        });
+        let hint = tr("Слово или фраза. Например: договор ext:pdf bigger:1mb", "A word or phrase, e.g. contract ext:pdf bigger:1mb");
+        let mut enter = false;
+        ui.horizontal(|ui| {
+            let w = ui.available_width() - 330.0;
+            let r = ui.add(
+                egui::TextEdit::singleline(&mut self.query)
+                    .hint_text(hint)
+                    .desired_width(w.max(200.0))
+                    .font(FontId::proportional(17.0))
+                    .margin(egui::Margin::symmetric(14, 9)),
+            );
+            if r.changed() {
+                self.edited = Some(Instant::now());
+            }
+            if filepilot::sys_win::FOCUS_SEARCH.swap(false, std::sync::atomic::Ordering::Relaxed) {
+                r.request_focus();
+            }
+            enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            if ui.add(primary(tr("Найти", "Search"))).clicked() {
+                enter = true;
+            }
+            ui.menu_button(tr("История", "History"), |ui| {
+                if cx.settings.history.is_empty() {
+                    ui.label(muted(tr("Пока пусто", "Empty")));
+                }
+                for h in cx.settings.history.clone() {
+                    if ui.button(clip(&h, 60)).clicked() {
+                        self.query = h;
+                        self.edited = Some(Instant::now() - Duration::from_secs(1));
+                        ui.close();
+                    }
+                }
+            });
+            self.saved_menu(ui, cx);
+            if ui.checkbox(&mut cx.settings.filters_enabled, tr("Фильтры", "Filters")).changed() {
+                *cx.settings_dirty = true;
+                self.edited = Some(Instant::now() - Duration::from_secs(1));
+            }
+        });
+        if cx.settings.filters_enabled {
+            self.filters_ui(ui, cx);
+        }
+
+        if enter {
+            cx.settings.add_history(&self.query);
+            *cx.settings_dirty = true;
+            self.edited = Some(Instant::now() - Duration::from_secs(1));
+        }
+        // запрос уходит после небольшой паузы в наборе
+        let key = self.key(cx.settings.filters_enabled);
+        if self.ran_key.as_deref() != Some(&key) {
+            let wait = Duration::from_millis(250);
+            match self.edited {
+                Some(t) if t.elapsed() < wait => cx.ctx.request_repaint_after(wait - t.elapsed()),
+                _ => self.run(cx),
+            }
+        }
+
+        ui.add_space(4.0);
+        if self.job.running() {
+            ui.add(egui::ProgressBar::new(0.0).animate(true).desired_height(4.0).fill(ACCENT));
+        }
+        let have_preview = self.preview.is_some();
+        let list_w = if have_preview { (ui.available_width() * 0.46).max(340.0) } else { ui.available_width() };
+        ui.horizontal_top(|ui| {
+            ui.allocate_ui(egui::vec2(list_w, ui.available_height()), |ui| ui.vertical(|ui| self.results(ui, cx)));
+            if have_preview {
+                ui.allocate_ui(egui::vec2(ui.available_width(), ui.available_height()), |ui| ui.vertical(|ui| self.preview_ui(ui, cx)));
+            }
+        });
+    }
+
+    fn filters_ui(&mut self, ui: &mut egui::Ui, cx: &mut Cx) {
+        let mut changed = false;
+        card().inner_margin(12.0).show(ui, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.label(tr("Расширения", "Extensions"));
+                changed |= ui.add(egui::TextEdit::singleline(&mut self.exts).hint_text("pdf, docx").desired_width(130.0)).changed();
+                ui.label(tr("Размер от", "Size from"));
+                changed |= ui.add(egui::DragValue::new(&mut self.min_kb).range(0..=100_000_000).suffix(" КБ")).changed();
+                ui.label(tr("до", "to"));
+                changed |= ui.add(egui::DragValue::new(&mut self.max_kb).range(0..=100_000_000).suffix(" КБ")).changed();
+                ui.label(tr("Старше", "Older than"));
+                changed |= ui.add(egui::DragValue::new(&mut self.older).range(0..=36500).suffix(tr(" дн", " d"))).changed();
+                ui.label(tr("Свежее", "Newer than"));
+                changed |= ui.add(egui::DragValue::new(&mut self.newer).range(0..=36500).suffix(tr(" дн", " d"))).changed();
+                ui.label(tr("Папка", "Folder"));
+                changed |= ui.add(egui::TextEdit::singleline(&mut self.folder).desired_width(160.0)).changed();
+                if ui.add(pill(tr("Сбросить", "Reset"))).clicked() {
+                    self.exts.clear();
+                    self.folder.clear();
+                    (self.min_kb, self.max_kb, self.older, self.newer) = (0, 0, 0, 0);
+                    changed = true;
+                }
+            });
+            ui.label(muted(tr(
+                "Операторы в строке запроса сильнее этих полей: ext: in: name: older: newer: bigger: smaller:",
+                "Operators in the query override these fields: ext: in: name: older: newer: bigger: smaller:",
+            )));
+        });
+        if changed {
+            self.edited = Some(Instant::now());
+        }
+        let _ = cx;
+    }
+
+    /// Сохранённые поиски: выбор в меню и запись текущего запроса под своим именем.
+    fn saved_menu(&mut self, ui: &mut egui::Ui, cx: &mut Cx) {
+        let saved = cx.settings.saved_searches.clone();
+        ui.menu_button(tr("Сохранённые", "Saved"), |ui| {
+            if saved.is_empty() {
+                ui.label(muted(tr("Пока пусто", "Empty")));
+            }
+            for s in &saved {
+                ui.horizontal(|ui| {
+                    if ui.button(&s.name).on_hover_text(&s.query).clicked() {
+                        self.query = s.query.clone();
+                        self.exts = s.exts.clone();
+                        self.min_kb = s.min_kb.unwrap_or(0);
+                        self.max_kb = s.max_kb.unwrap_or(0);
+                        self.older = s.older.unwrap_or(0);
+                        self.folder = s.folder.clone();
+                        self.edited = Some(Instant::now() - Duration::from_secs(1));
+                        ui.close();
+                    }
+                    if ui.add(pill("×")).clicked() {
+                        cx.settings.delete_search(&s.name);
+                        *cx.settings_dirty = true;
+                    }
+                });
+            }
+            ui.separator();
+            ui.add(egui::TextEdit::singleline(&mut self.save_name).hint_text(tr("Имя поиска", "Search name")).desired_width(160.0));
+            if ui.add_enabled(!self.save_name.trim().is_empty() && !self.query.trim().is_empty(), pill(tr("Запомнить текущий", "Save current"))).clicked()
+            {
+                let f = self.filters();
+                cx.settings.save_search(SavedSearch {
+                    name: self.save_name.trim().to_string(),
+                    query: self.query.clone(),
+                    exts: self.exts.clone(),
+                    min_kb: f.min_kb,
+                    max_kb: f.max_kb,
+                    older: f.older_days,
+                    folder: self.folder.clone(),
+                });
+                self.save_name.clear();
+                *cx.settings_dirty = true;
+                ui.close();
+            }
+        });
+    }
+
+    fn results(&mut self, ui: &mut egui::Ui, cx: &mut Cx) {
+        if self.hits.is_empty() {
+            ui.add_space(30.0);
+            let msg = if self.query.trim().is_empty() && !cx.settings.filters_enabled {
+                tr(
+                    "Введите слово или фразу. Поиск идёт по содержимому проиндексированных файлов.",
+                    "Type a word or phrase. Search covers the content of indexed files.",
+                )
+            } else if self.searched {
+                tr("Ничего не найдено.", "Nothing found.")
+            } else {
+                ""
+            };
+            ui.vertical_centered(|ui| ui.label(muted(msg)));
+            if cx.settings.folders.is_empty() {
+                ui.vertical_centered(|ui| {
+                    ui.label(muted(tr(
+                        "Сначала добавьте папки на вкладке «Индекс» или перетащите папку в окно.",
+                        "First add folders on the Index tab or drop a folder into the window.",
+                    )))
+                });
+            }
+            return;
+        }
+        ui.horizontal(|ui| {
+            ui.label(muted(format!("{} {}", tr("Найдено:", "Found:"), self.hits.len())));
+            if ui.add(pill(tr("В CSV", "To CSV"))).clicked() {
+                if let Some(p) = shell::save_csv("filepilot-search.csv") {
+                    match search::export_csv(&self.hits, std::path::Path::new(&p)) {
+                        Ok(n) => cx.say(format!("{} {n} → {p}", tr("Сохранено строк:", "Rows saved:")), false),
+                        Err(e) => cx.say(e.to_string(), true),
+                    }
+                }
+            }
+        });
+        let width = ui.available_width();
+        let mut clicked: Option<usize> = None;
+        let mut open: Option<usize> = None;
+        let query = self.shown_query.clone();
+        egui::ScrollArea::vertical().auto_shrink([false, false]).show_rows(ui, ROW_H, self.hits.len(), |ui, range| {
+            for i in range {
+                let h = &self.hits[i];
+                let (rect, resp) = ui.allocate_exact_size(egui::vec2(width - 8.0, ROW_H - 6.0), Sense::click());
+                let on = self.selected == Some(i);
+                let bg = if on {
+                    ACCENT_DIM
+                } else if resp.hovered() {
+                    Color32::from_rgb(0x26, 0x26, 0x2a)
+                } else {
+                    CARD
+                };
+                ui.painter().rect_filled(rect, 18, bg);
+                let inner = rect.shrink2(egui::vec2(14.0, 8.0));
+                let p = ui.painter();
+                let name = p.layout_no_wrap(h.name.clone(), FontId::proportional(15.0), Color32::WHITE);
+                let meta = p.layout_no_wrap(format!("{} · {}", human_size(h.size), format_time(h.mtime)), FontId::proportional(12.0), MUTED);
+                p.galley(inner.left_top(), name, Color32::WHITE);
+                p.galley(egui::pos2(inner.right() - meta.size().x, inner.top() + 2.0), meta, MUTED);
+                let path = p.layout_job(marked_job(&h.path, 12.0, MUTED, inner.width(), 1));
+                p.galley(egui::pos2(inner.left(), inner.top() + 22.0), path, MUTED);
+                if !h.snippet.is_empty() {
+                    let sn = p.layout_job(marked_job(&h.snippet, 13.0, Color32::from_gray(190), inner.width(), 2));
+                    p.galley(egui::pos2(inner.left(), inner.top() + 40.0), sn, Color32::from_gray(190));
+                }
+                if resp.clicked() {
+                    clicked = Some(i);
+                }
+                if resp.double_clicked() {
+                    open = Some(i);
+                }
+                let path = h.path.clone();
+                resp.context_menu(|ui| file_menu(ui, cx, &path));
+            }
+        });
+        let _ = query;
+        if let Some(i) = clicked {
+            self.select(Some(i), cx);
+        }
+        if let Some(i) = open {
+            shell::open(&self.hits[i].path);
+        }
+    }
+
+    fn preview_ui(&mut self, ui: &mut egui::Ui, cx: &mut Cx) {
+        let Some((path, content)) = self.preview.clone() else { return };
+        card().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.set_height(ui.available_height());
+            let name = std::path::Path::new(&path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            ui.label(RichText::new(name).size(17.0).strong());
+            ui.label(muted(&path));
+            ui.horizontal_wrapped(|ui| {
+                if ui.add(primary(tr("Открыть", "Open"))).clicked() {
+                    shell::open(&path);
+                }
+                if ui.add(pill(tr("В папке", "In folder"))).clicked() {
+                    shell::reveal(&path);
+                }
+                ui.menu_button(tr("Ещё…", "More…"), |ui| file_menu(ui, cx, &path));
+                if ui.add(pill("×")).clicked() {
+                    self.preview = None;
+                    self.selected = None;
+                }
+            });
+            let shown = clip(&content, 120_000);
+            let matches = find_matches(shown, &self.shown_query);
+            ui.label(muted(if matches.is_empty() {
+                tr("Совпадений в тексте нет (поиск мог сработать по имени)", "No matches in the text (the name may have matched)").to_string()
+            } else {
+                format!("{} {}", tr("Совпадений:", "Matches:"), matches.len())
+            }));
+            let w = ui.available_width() - 8.0;
+            egui::ScrollArea::both().auto_shrink([false, false]).show(ui, |ui| {
+                let job = ranged_job(shown, &matches, 13.0, Color32::from_gray(200), w);
+                ui.label(job);
+            });
+        });
+    }
+}
