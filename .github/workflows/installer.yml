@@ -18,7 +18,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: dyrty11/macropilot
-          ref: b90da2c5ac28fd883517be2e661c15ce1947ae5b
+          ref: 60930a3be042fbdd75c053647fae136ada71c9df
           path: pilot-src
       - name: Сборка и загрузка в релиз
         shell: bash

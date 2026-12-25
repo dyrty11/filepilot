@@ -2,6 +2,9 @@
 
 Full history in Russian: [CHANGELOG.md](CHANGELOG.md).
 
+## 1.0.3
+- Installer: the program no longer starts by itself after install, only with the "Launch" button on the last screen. The "Launch when finished" checkbox is gone. An in-app update still brings the program back.
+
 ## 1.0.2
 - Search: buttons above the results set the order: relevance, name, size, date. Press again to flip the direction; the selected file stays selected.
 
