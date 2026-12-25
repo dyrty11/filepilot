@@ -43,6 +43,8 @@ jobs:
           Compress-Archive -Path dist\app\FilePilot.exe -DestinationPath dist\FilePilot-App.zip
           New-Item dist\FilePilot-Portable -ItemType Directory | Out-Null
           Copy-Item rs\target\release\FilePilot.exe dist\FilePilot-Portable\FilePilot.exe
+          Copy-Item rs\target\release\fp.exe dist\FilePilot-Portable\fp.exe
+          Copy-Item rs\target\release\fp.exe dist\fp.exe
           New-Item dist\FilePilot-Portable\portable.flag -ItemType File | Out-Null
           Compress-Archive -Path dist\FilePilot-Portable -DestinationPath dist\FilePilot-Portable.zip
       - name: Установщик
@@ -63,7 +65,7 @@ jobs:
           VER: ${{ inputs.version }}
         run: |
           cd dist
-          sha256sum FilePilot-App.zip FilePilot-Portable.zip "FilePilotSetup-$VER.exe" FilePilotSetup.exe FilePilotInstaller.exe > SHA256SUMS.txt
+          sha256sum FilePilot-App.zip FilePilot-Portable.zip "FilePilotSetup-$VER.exe" FilePilotSetup.exe FilePilotInstaller.exe fp.exe > SHA256SUMS.txt
           cat SHA256SUMS.txt
           cd ..
           PYTHONUTF8=1 python scripts/release_notes.py "$VER" > dist/notes.md
@@ -73,5 +75,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VER: ${{ inputs.version }}
         run: |
-          gh release create "v$VER" dist/FilePilot-App.zip dist/FilePilot-Portable.zip "dist/FilePilotSetup-$VER.exe" dist/FilePilotSetup.exe dist/FilePilotInstaller.exe dist/SHA256SUMS.txt \
+          gh release create "v$VER" dist/FilePilot-App.zip dist/FilePilot-Portable.zip "dist/FilePilotSetup-$VER.exe" dist/FilePilotSetup.exe dist/FilePilotInstaller.exe dist/fp.exe dist/SHA256SUMS.txt \
             --title "FilePilot $VER" --notes-file dist/notes.md --target "$GITHUB_SHA" --latest

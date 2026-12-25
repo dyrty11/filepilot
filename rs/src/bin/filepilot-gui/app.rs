@@ -3,6 +3,7 @@
 use super::theme::*;
 use super::{disk, dupes, jobs::Job, rules, search, settings_tab, shell};
 use eframe::egui::{self, Color32, RichText};
+use filepilot::changelog::{self, Entry};
 use filepilot::config::{self, human_size};
 use filepilot::db::{Db, Stats};
 use filepilot::fileops;
@@ -91,6 +92,7 @@ pub struct App {
     manual_check: bool,
     new_release: Option<Release>,
     restart: bool,
+    whats_new: Vec<Entry>,
     tray: Option<super::tray::Tray>,
     hotkey: Option<Hotkey>,
     tray_on: bool,
@@ -122,7 +124,14 @@ impl App {
             let _ = settings.save();
         }
         let start_index = settings.auto_index && !settings.folders.is_empty();
+        // после обновления один раз показываем, что изменилось; при первой установке окно не нужно
+        let whats_new = changelog::since(changelog_text(), &settings.last_seen_version, config::VERSION, 5);
+        if settings.last_seen_version != config::VERSION {
+            settings.last_seen_version = config::VERSION.to_string();
+            let _ = settings.save();
+        }
         App {
+            whats_new,
             rules: rules::RulesTab::new(),
             settings,
             db,
@@ -381,9 +390,47 @@ impl App {
                 }
                 ui.add_space(8.0);
                 theme_card_stats(ui, &self.stats, self.settings.folders.len());
+                ui.add_space(6.0);
+                if ui.add(pill(tr("Что нового", "What's new"))).clicked() {
+                    self.whats_new = changelog::since(changelog_text(), "0", config::VERSION, 5);
+                }
                 let _ = ctx;
             });
         });
+    }
+
+    fn whats_new_window(&mut self, ctx: &egui::Context) {
+        if self.whats_new.is_empty() {
+            return;
+        }
+        let mut open = true;
+        let mut close = false;
+        egui::Window::new(tr("Что нового", "What's new"))
+            .collapsible(false)
+            .resizable(false)
+            .open(&mut open)
+            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+            .show(ctx, |ui| {
+                ui.set_width(520.0);
+                egui::ScrollArea::vertical().max_height(380.0).show(ui, |ui| {
+                    for e in &self.whats_new {
+                        ui.label(RichText::new(format!("{} {}", tr("Версия", "Version"), e.version)).size(16.0).strong());
+                        for l in &e.lines {
+                            ui.horizontal_top(|ui| {
+                                ui.label("•");
+                                ui.add(egui::Label::new(l.as_str()).wrap());
+                            });
+                        }
+                        ui.add_space(10.0);
+                    }
+                });
+                if ui.add(primary(tr("Понятно", "Got it"))).clicked() {
+                    close = true;
+                }
+            });
+        if !open || close {
+            self.whats_new.clear();
+        }
     }
 
     fn prompt_window(&mut self, ctx: &egui::Context) {
@@ -511,6 +558,15 @@ fn theme_card_stats(ui: &mut egui::Ui, s: &Stats, folders: usize) {
     });
 }
 
+/// Текст истории изменений на языке интерфейса (вшит в exe при сборке).
+fn changelog_text() -> &'static str {
+    if i18n::is_en() {
+        include_str!("../../../../CHANGELOG.en.md")
+    } else {
+        include_str!("../../../../CHANGELOG.md")
+    }
+}
+
 fn apply_theme(ctx: &egui::Context) {
     super::theme::apply(ctx);
 }
@@ -557,6 +613,7 @@ impl eframe::App for App {
             }
         });
         self.prompt_window(&ctx);
+        self.whats_new_window(&ctx);
     }
 }
 

@@ -1,5 +1,7 @@
 //! Ядро FilePilot: индекс, поиск, дубликаты, карта диска, правила. Работает без окна и без Windows.
 
+pub mod changelog;
+pub mod cli;
 pub mod config;
 pub mod db;
 pub mod diskmap;

@@ -4,6 +4,7 @@ Windows-приложение (Rust, egui/eframe 0.38, MIT), владелец dyr
 
 ## Устройство (папка `rs/`)
 - Библиотека `src/lib.rs`: `db` (SQLite + FTS5, индекс совместим с прежней Python-версией, `%APPDATA%\FilePilot`), `indexer`, `scan`, `extract` (txt, docx, xlsx, pdf и др.), `search` (операторы `ext: in: name: older: newer: bigger: smaller:`, сортировка `sort_hits`), `duplicates`, `diskmap`, `rules`, `fileops` (всегда в корзину), `settings`, `update` (самообновление, SHA-256), `i18n`.
+- Консоль: `src/cli.rs` (логика, тесты) и `src/bin/cli.rs` (бинарник `fp`, собирать для проверки `cargo build --no-default-features --bin fp`); в релиз кладётся `fp.exe` отдельным файлом и в Portable. Окно «Что нового»: `src/changelog.rs` + `include_str!` обоих CHANGELOG (при релизе запись версии в CHANGELOG.md и .en.md обязательна).
 - Окно: `src/bin/filepilot-gui` (вкладки поиск, дубликаты, карта диска, правила, индекс, настройки). В окне не использовать значки Юникода (стрелки и др.): шрифт их не содержит.
 - Релиз: workflow `rust-release.yml` по кнопке (ввод версии = `rs/Cargo.toml`): `gh api -X POST repos/dyrty11/filepilot/actions/workflows/rust-release.yml/dispatches -f ref=main -f 'inputs[version]=X.Y.Z'`. Теги не пушить. Установщик берётся из репозитория macropilot (`installer/`), старый `FilePilotSetup.exe` на Inno Setup оставлен ради самообновления старых версий.
 - Проверка в песочнице: `cd rs && cargo fmt && cargo clippy --all-targets -- -D warnings && cargo test --lib`. На Windows сборку и тесты делает GitHub Actions. Запустить окно на Linux нельзя без заглушки Windows-функций (как в MacroPilot).
@@ -16,4 +17,4 @@ Windows-приложение (Rust, egui/eframe 0.38, MIT), владелец dyr
 
 ## Не сделано
 - Замена FTS5 на tantivy (см. замеры).
-- Консольные команды (в Python-версии были), окно «Что нового», выбор нескольких файлов, подпись exe, проверка на настоящей Windows.
+- Выбор нескольких файлов, подпись exe, проверка на настоящей Windows.

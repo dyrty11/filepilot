@@ -30,6 +30,20 @@ Version 1.0 is a from-scratch rewrite in Rust: one small exe, no Python or Qt. T
 | **Rules** | **Rule dry run** |
 | ![Rules](docs/screenshots/rules-en.png) | ![Dry run](docs/screenshots/rules-dry-en.png) |
 
+## Console
+
+`fp.exe` from the release uses the same index as the window:
+
+```
+fp index D:\Documents
+fp search contract --ext pdf,docx --limit 10
+fp search "ext:txt in:D:\Work report" --json
+fp dups --min-kb 100 --csv duplicates.csv
+fp stats
+```
+
+`fp help` lists every command. Exit code 2 means "nothing found". The console only lists duplicates; they are deleted in the window, always to the Recycle Bin.
+
 ## Install (Windows 10/11)
 
 Download from the [site](https://dyrty11.github.io/project-filepilot.html) or the [Releases](../../releases) page:

@@ -30,6 +30,20 @@
 | **Правила** | **Пробный запуск правила** |
 | ![Правила](docs/screenshots/rules-ru.png) | ![Пробный запуск](docs/screenshots/rules-dry-ru.png) |
 
+## Консоль
+
+`fp.exe` из релиза работает с тем же индексом, что и окно:
+
+```
+fp index D:\Документы
+fp search договор --ext pdf,docx --limit 10
+fp search "ext:txt in:D:\Работа отчёт" --json
+fp dups --min-kb 100 --csv дубликаты.csv
+fp stats
+```
+
+`fp help` показывает все команды. Код выхода 2 значит «ничего не найдено». Дубликаты консоль только показывает, удаляются они в окне и всегда в корзину.
+
 ## Установка (Windows 10/11)
 
 Скачайте с [сайта](https://dyrty11.github.io/project-filepilot.html) или со страницы [Releases](../../releases):
