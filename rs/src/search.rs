@@ -249,6 +249,29 @@ pub fn search(db: &Db, query: &str, filters: &Filters, limit: usize) -> Vec<Hit>
 pub const PREVIEW_LIMIT: usize = 300_000;
 
 /// Текст файла из индекса (None, если файла нет в индексе).
+/// Порядок результатов: по умолчанию по релевантности, как отдаёт поиск.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum SortBy {
+    #[default]
+    Relevance,
+    Name,
+    Size,
+    Date,
+}
+
+/// Сортирует результаты. «По релевантности» порядок не меняет (его задаёт поиск); `desc` — от большего к меньшему.
+pub fn sort_hits(hits: &mut [Hit], by: SortBy, desc: bool) {
+    match by {
+        SortBy::Relevance => return,
+        SortBy::Name => hits.sort_by_key(|h| h.name.to_lowercase()),
+        SortBy::Size => hits.sort_by_key(|h| h.size),
+        SortBy::Date => hits.sort_by(|a, b| a.mtime.total_cmp(&b.mtime)),
+    }
+    if desc {
+        hits.reverse();
+    }
+}
+
 pub fn get_content(db: &Db, path: &str) -> Option<String> {
     db.conn
         .query_row("SELECT substr(content, 1, ?1) FROM files WHERE path = ?2", rusqlite::params![PREVIEW_LIMIT as i64, path], |r| r.get::<_, Option<String>>(0))
@@ -302,6 +325,21 @@ pub fn csv_cell(s: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn sorting() {
+        let h = |n: &str, size: u64, mtime: f64| Hit { path: format!("/{n}"), name: n.into(), size, mtime, snippet: String::new() };
+        let mut v = vec![h("b.txt", 20, 3.0), h("A.txt", 30, 1.0), h("c.txt", 10, 2.0)];
+        sort_hits(&mut v, SortBy::Name, false);
+        assert_eq!(v.iter().map(|x| x.name.as_str()).collect::<Vec<_>>(), ["A.txt", "b.txt", "c.txt"]);
+        sort_hits(&mut v, SortBy::Size, true);
+        assert_eq!(v.iter().map(|x| x.size).collect::<Vec<_>>(), [30, 20, 10]);
+        sort_hits(&mut v, SortBy::Date, false);
+        assert_eq!(v.iter().map(|x| x.name.as_str()).collect::<Vec<_>>(), ["A.txt", "c.txt", "b.txt"]);
+        let before = v.clone();
+        sort_hits(&mut v, SortBy::Relevance, true);
+        assert_eq!(v, before);
+    }
+
     use super::*;
 
     fn db() -> Db {

@@ -2,6 +2,9 @@
 
 Full history in Russian: [CHANGELOG.md](CHANGELOG.md).
 
+## 1.0.2
+- Search: buttons above the results set the order: relevance, name, size, date. Press again to flip the direction; the selected file stays selected.
+
 ## 0.10.2
 - Hotkey Ctrl+Alt+F turns on by itself on the first start of this version (before, it was off and had to be found in the "Window" menu). Running in the tray is turned on with it, so the key keeps working after the window is closed. The status bar says the key is active; turn it off in the "Window" menu. If the combination is taken, the error code appears there.
 - Duplicates: files of 100 KB and more are checked by default, so small configs and empty stubs (like `{}`) no longer show up. Change the limit in the "At least" box. The list now has a column with the modification date.

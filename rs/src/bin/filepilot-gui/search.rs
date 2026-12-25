@@ -9,7 +9,7 @@ use eframe::egui::{self, Color32, FontId, RichText, Sense};
 use filepilot::config::{format_time, human_size};
 use filepilot::db::Db;
 use filepilot::i18n::tr;
-use filepilot::search::{self, find_matches, parse_exts, Filters, Hit};
+use filepilot::search::{self, find_matches, parse_exts, Filters, Hit, SortBy};
 use filepilot::settings::SavedSearch;
 use std::time::{Duration, Instant};
 
@@ -26,6 +26,9 @@ pub struct SearchTab {
     folder: String,
     save_name: String,
     hits: Vec<Hit>,
+    by_relevance: Vec<Hit>,
+    sort: SortBy,
+    sort_desc: bool,
     shown_query: String,
     ran_key: Option<String>,
     edited: Option<Instant>,
@@ -78,7 +81,9 @@ impl SearchTab {
 
     pub fn ui(&mut self, ui: &mut egui::Ui, cx: &mut Cx) {
         if let Some(h) = self.job.take() {
-            self.hits = h;
+            self.by_relevance = h;
+            self.hits = self.by_relevance.clone();
+            search::sort_hits(&mut self.hits, self.sort, self.sort_desc);
             self.searched = true;
             self.select(None, cx);
         }
@@ -266,8 +271,37 @@ impl SearchTab {
             }
             return;
         }
+        let mut resort = false;
         ui.horizontal(|ui| {
             ui.label(muted(format!("{} {}", tr("Найдено:", "Found:"), self.hits.len())));
+            ui.label(muted(tr("Порядок:", "Sort:")));
+            for (by, ru, en) in [
+                (SortBy::Relevance, "Релевантность", "Relevance"),
+                (SortBy::Name, "Имя", "Name"),
+                (SortBy::Size, "Размер", "Size"),
+                (SortBy::Date, "Дата", "Date"),
+            ] {
+                let arrow = if self.sort == by && by != SortBy::Relevance {
+                    if self.sort_desc {
+                        " (v)"
+                    } else {
+                        " (^)"
+                    }
+                } else {
+                    ""
+                };
+                let text = format!("{}{arrow}", tr(ru, en));
+                let btn = if self.sort == by { primary(&text) } else { pill(&text) };
+                if ui.add(btn).clicked() {
+                    if self.sort == by {
+                        self.sort_desc = !self.sort_desc;
+                    } else {
+                        self.sort = by;
+                        self.sort_desc = matches!(by, SortBy::Size | SortBy::Date);
+                    }
+                    resort = true;
+                }
+            }
             if ui.add(pill(tr("В CSV", "To CSV"))).clicked() {
                 if let Some(p) = shell::save_csv("filepilot-search.csv") {
                     match search::export_csv(&self.hits, std::path::Path::new(&p)) {
@@ -277,6 +311,12 @@ impl SearchTab {
                 }
             }
         });
+        if resort {
+            let selected_path = self.selected.and_then(|i| self.hits.get(i)).map(|h| h.path.clone());
+            self.hits = self.by_relevance.clone();
+            search::sort_hits(&mut self.hits, self.sort, self.sort_desc);
+            self.selected = selected_path.and_then(|p| self.hits.iter().position(|h| h.path == p));
+        }
         let width = ui.available_width();
         let mut clicked: Option<usize> = None;
         let mut open: Option<usize> = None;
