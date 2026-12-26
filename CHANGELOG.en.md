@@ -2,6 +2,9 @@
 
 Full history in Russian: [CHANGELOG.md](CHANGELOG.md).
 
+## 1.2.0
+- Multi-select in search: Ctrl+click adds a file, Shift+click selects a range. A bar above the list offers Recycle Bin, move, copy to folder, copy paths, select all and clear.
+
 ## 1.1.0
 - Console: `fp.exe` ships with the program (a separate file in the release and inside the portable zip). Commands `fp search`, `fp index`, `fp folders`, `fp stats`, `fp dups`, `fp optimize`; same index as the window. `fp search` understands the `ext:` `in:` `name:` operators and the flags `--ext`, `--in`, `--limit`, `--json`; exit code 2 when nothing is found. `fp dups` never deletes anything and has `--csv`.
 - "What's new" window: after an update it shows the changes of the new versions once; reopen it with the button at the bottom left.

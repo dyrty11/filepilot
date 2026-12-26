@@ -1,6 +1,6 @@
 //! Вкладка «Поиск»: строка запроса с операторами, фильтры, список результатов и просмотр найденного текста.
 
-use super::app::{file_menu, Cx};
+use super::app::{file_menu, Cx, Prompt};
 use super::jobs::Job;
 use super::shell;
 use super::theme::*;
@@ -34,6 +34,9 @@ pub struct SearchTab {
     edited: Option<Instant>,
     job: Job<Vec<Hit>>,
     selected: Option<usize>,
+    /// Отмеченные файлы (Ctrl+щелчок, Shift+щелчок): действия применяются сразу ко всем.
+    marked: std::collections::BTreeSet<String>,
+    anchor: Option<usize>,
     preview: Option<(String, String)>,
     seen_gen: u64,
     searched: bool,
@@ -85,6 +88,7 @@ impl SearchTab {
             self.hits = self.by_relevance.clone();
             search::sort_hits(&mut self.hits, self.sort, self.sort_desc);
             self.searched = true;
+            self.marked.clear();
             self.select(None, cx);
         }
         if self.seen_gen != *cx.data_gen {
@@ -311,6 +315,9 @@ impl SearchTab {
                 }
             }
         });
+        if !self.marked.is_empty() {
+            self.marked_bar(ui, cx);
+        }
         if resort {
             let selected_path = self.selected.and_then(|i| self.hits.get(i)).map(|h| h.path.clone());
             self.hits = self.by_relevance.clone();
@@ -318,14 +325,14 @@ impl SearchTab {
             self.selected = selected_path.and_then(|p| self.hits.iter().position(|h| h.path == p));
         }
         let width = ui.available_width();
-        let mut clicked: Option<usize> = None;
+        let mut clicked: Option<(usize, bool, bool)> = None;
         let mut open: Option<usize> = None;
         let query = self.shown_query.clone();
         egui::ScrollArea::vertical().auto_shrink([false, false]).show_rows(ui, ROW_H, self.hits.len(), |ui, range| {
             for i in range {
                 let h = &self.hits[i];
                 let (rect, resp) = ui.allocate_exact_size(egui::vec2(width - 8.0, ROW_H - 6.0), Sense::click());
-                let on = self.selected == Some(i);
+                let on = self.selected == Some(i) || self.marked.contains(&h.path);
                 let bg = if on {
                     ACCENT_DIM
                 } else if resp.hovered() {
@@ -347,7 +354,8 @@ impl SearchTab {
                     p.galley(egui::pos2(inner.left(), inner.top() + 40.0), sn, Color32::from_gray(190));
                 }
                 if resp.clicked() {
-                    clicked = Some(i);
+                    let m = ui.input(|inp| inp.modifiers);
+                    clicked = Some((i, m.command, m.shift));
                 }
                 if resp.double_clicked() {
                     open = Some(i);
@@ -357,12 +365,59 @@ impl SearchTab {
             }
         });
         let _ = query;
-        if let Some(i) = clicked {
-            self.select(Some(i), cx);
+        if let Some((i, ctrl, shift)) = clicked {
+            if ctrl {
+                if self.marked.is_empty() {
+                    if let Some(s) = self.selected.and_then(|s| self.hits.get(s)) {
+                        self.marked.insert(s.path.clone());
+                    }
+                }
+                let p = self.hits[i].path.clone();
+                if !self.marked.remove(&p) {
+                    self.marked.insert(p);
+                }
+                self.anchor = Some(i);
+            } else if shift {
+                let a = self.anchor.or(self.selected).unwrap_or(i);
+                let (lo, hi) = (a.min(i), a.max(i));
+                self.marked = self.hits[lo..=hi].iter().map(|h| h.path.clone()).collect();
+            } else {
+                self.marked.clear();
+                self.anchor = Some(i);
+                self.select(Some(i), cx);
+            }
         }
         if let Some(i) = open {
             shell::open(&self.hits[i].path);
         }
+    }
+
+    /// Панель действий над отмеченными файлами.
+    fn marked_bar(&mut self, ui: &mut egui::Ui, cx: &mut Cx) {
+        let paths: Vec<String> = self.marked.iter().cloned().collect();
+        ui.horizontal_wrapped(|ui| {
+            ui.label(RichText::new(format!("{} {}", tr("Выбрано:", "Selected:"), paths.len())).strong());
+            if ui.add(primary(tr("В корзину…", "Recycle Bin…"))).clicked() {
+                *cx.prompt = Some(Prompt::Trash { paths: paths.clone() });
+            }
+            if ui.add(pill(tr("Переместить…", "Move…"))).clicked() {
+                *cx.prompt = Some(Prompt::Dest { paths: paths.clone(), text: String::new(), copy: false });
+            }
+            if ui.add(pill(tr("Копировать в…", "Copy to…"))).clicked() {
+                *cx.prompt = Some(Prompt::Dest { paths: paths.clone(), text: String::new(), copy: true });
+            }
+            if ui.add(pill(tr("Копировать пути", "Copy paths"))).clicked() {
+                cx.ctx.copy_text(paths.join("\n"));
+                cx.say(format!("{} {}", tr("Скопировано путей:", "Paths copied:"), paths.len()), false);
+            }
+            if ui.add(pill(tr("Выбрать все", "Select all"))).clicked() {
+                self.marked = self.hits.iter().map(|h| h.path.clone()).collect();
+            }
+            if ui.add(pill(tr("Снять выбор", "Clear"))).clicked() {
+                self.marked.clear();
+            }
+        });
+        ui.label(muted(tr("Ctrl+щелчок добавляет файл, Shift+щелчок выбирает диапазон", "Ctrl+click adds a file, Shift+click selects a range")));
     }
 
     fn preview_ui(&mut self, ui: &mut egui::Ui, cx: &mut Cx) {
