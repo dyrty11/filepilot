@@ -8,6 +8,7 @@ pub mod diskmap;
 pub mod duplicates;
 pub mod extract;
 pub mod fileops;
+pub mod fts;
 pub mod hash;
 pub mod i18n;
 pub mod indexer;

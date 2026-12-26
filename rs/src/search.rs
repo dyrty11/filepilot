@@ -1,10 +1,13 @@
-//! Поиск по содержимому (FTS5) с фильтрами и операторами в строке запроса. Подсветка помечается служебными символами.
+//! Поиск по содержимому (tantivy) с фильтрами и операторами в строке запроса. Подсветка помечается служебными символами.
 
 use crate::config::now;
 use crate::db::Db;
+use crate::fts::{terms, Fts};
 use regex::Regex;
 use rusqlite::types::Value;
 use std::sync::OnceLock;
+use tantivy::query::{BooleanQuery, Occur, Query};
+use tantivy::schema::Field;
 
 pub const HL_START: char = '\u{2}';
 pub const HL_END: char = '\u{3}';
@@ -121,27 +124,124 @@ fn tokens(q: &str) -> Vec<String> {
     rx(&R, r#""[^"]+"|\S+"#).find_iter(q).map(|m| m.as_str().to_string()).collect()
 }
 
-/// Слова дополняются до префиксов: «догов» найдёт «договор». Кавычки означают точную фразу.
-pub fn build_fts_query(q: &str) -> String {
-    let mut parts: Vec<String> = Vec::new();
+/// Строка поиска → запрос индекса. Слова дополняются до префиксов («догов» найдёт «договор»), кавычки — точная фраза, AND/OR/NOT работают.
+/// `None`, если в строке нет ни одного слова.
+fn text_query(ft: &Fts, q: &str, fields: &[Field]) -> Option<Box<dyn Query>> {
+    let mut groups: Vec<Vec<(Occur, Box<dyn Query>)>> = vec![Vec::new()];
+    let mut negate = false;
+    let add = |groups: &mut Vec<Vec<(Occur, Box<dyn Query>)>>, negate: &mut bool, query: Box<dyn Query>| {
+        let occur = if std::mem::take(negate) { Occur::MustNot } else { Occur::Must };
+        groups.last_mut().expect("есть группа").push((occur, query));
+    };
     for tok in tokens(q) {
         if tok.len() > 2 && tok.starts_with('"') && tok.ends_with('"') {
-            parts.push(format!("\"{}\"", tok[1..tok.len() - 1].replace('"', "")));
+            let w = terms(&tok[1..tok.len() - 1]);
+            if !w.is_empty() {
+                add(&mut groups, &mut negate, ft.phrase(&w, fields));
+            }
         } else if is_op(&tok) {
-            parts.push(tok);
+            match tok.as_str() {
+                "OR" if groups.last().is_some_and(|g| !g.is_empty()) => groups.push(Vec::new()),
+                "NOT" => negate = true,
+                _ => {}
+            }
         } else {
-            for w in words(&tok) {
-                parts.push(if w.chars().count() > 1 { format!("\"{w}\"*") } else { format!("\"{w}\"") });
+            for w in terms(&tok) {
+                add(&mut groups, &mut negate, ft.word(&w, fields));
             }
         }
     }
-    while parts.first().is_some_and(|p| is_op(p)) {
-        parts.remove(0);
+    let mut parts: Vec<Box<dyn Query>> = Vec::new();
+    for mut g in groups.into_iter().filter(|g| !g.is_empty()) {
+        if g.iter().all(|(o, _)| *o == Occur::MustNot) {
+            g.push((Occur::Must, ft.all()));
+        }
+        parts.push(Box::new(BooleanQuery::new(g)));
     }
-    while parts.last().is_some_and(|p| is_op(p)) {
-        parts.pop();
+    match parts.len() {
+        0 => None,
+        1 => parts.pop(),
+        _ => Some(Box::new(BooleanQuery::new(parts.into_iter().map(|p| (Occur::Should, p)).collect()))),
     }
-    parts.join(" ")
+}
+
+/// Условия фильтров для индекса.
+fn filter_clauses(ft: &Fts, f: &Filters) -> Vec<(Occur, Box<dyn Query>)> {
+    let mut c: Vec<(Occur, Box<dyn Query>)> = Vec::new();
+    if !f.exts.is_empty() {
+        c.push((Occur::Must, ft.ext_in(&f.exts)));
+    }
+    if f.min_kb.is_some() || f.max_kb.is_some() {
+        c.push((Occur::Must, ft.range(ft.f.size, f.min_kb.map(|k| k * 1024), f.max_kb.map(|k| k * 1024))));
+    }
+    let day = |d: u32| (now() - d as f64 * 86400.0).max(0.0) as u64;
+    if f.older_days.is_some() || f.newer_days.is_some() {
+        c.push((Occur::Must, ft.range(ft.f.mtime, f.newer_days.map(day), f.older_days.map(day))));
+    }
+    if let Some(folder) = &f.folder {
+        c.push((Occur::Must, ft.in_folder(folder)));
+    }
+    c
+}
+
+/// Сколько символов текста просматриваем в поисках места для выдержки.
+const SNIPPET_SCAN: usize = 200_000;
+
+/// Выдержка вокруг первого совпадения, совпадения помечены `HL_START`/`HL_END`.
+pub fn make_snippet(text: &str, query: &str) -> String {
+    let ms = find_matches(text, query);
+    let Some(&(first, _)) = ms.first() else { return String::new() };
+    let start = text[..first].char_indices().rev().nth(59).map(|(i, _)| i).unwrap_or(0);
+    let mut end = (first + 180).min(text.len());
+    while !text.is_char_boundary(end) {
+        end += 1;
+    }
+    let clean = |s: &str| s.replace(['\n', '\r', '\t'], " ");
+    let mut out = String::new();
+    if start > 0 {
+        out.push('…');
+    }
+    let mut cur = start;
+    for &(s, e) in ms.iter().filter(|(s, _)| *s >= start && *s < end) {
+        let e = e.min(end);
+        if s < cur {
+            continue;
+        }
+        out.push_str(&clean(&text[cur..s]));
+        out.push(HL_START);
+        out.push_str(&clean(&text[s..e]));
+        out.push(HL_END);
+        cur = e;
+    }
+    out.push_str(&clean(&text[cur..end]));
+    if end < text.len() {
+        out.push('…');
+    }
+    out
+}
+
+/// Файлы по номерам из индекса, в том же порядке, с выдержками.
+fn load_hits(db: &Db, ids: &[i64], query: &str) -> rusqlite::Result<Vec<Hit>> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let sql = format!("SELECT id, path, name, size, mtime, substr(content, 1, {SNIPPET_SCAN}) FROM files WHERE id IN ({})", vec!["?"; ids.len()].join(","));
+    let mut st = db.conn.prepare(&sql)?;
+    let rows = st.query_map(rusqlite::params_from_iter(ids.iter()), |r| {
+        let content: Option<String> = r.get(5)?;
+        Ok((
+            r.get::<_, i64>(0)?,
+            Hit {
+                path: r.get(1)?,
+                name: r.get(2)?,
+                size: r.get::<_, Option<i64>>(3)?.unwrap_or(0).max(0) as u64,
+                mtime: r.get::<_, Option<f64>>(4)?.unwrap_or(0.0),
+                snippet: content.map(|c| make_snippet(&c, query)).unwrap_or_default(),
+            },
+        ))
+    })?;
+    let mut by_id: std::collections::HashMap<i64, Hit> = rows.collect::<rusqlite::Result<_>>()?;
+    Ok(ids.iter().filter_map(|i| by_id.remove(i)).collect())
 }
 
 fn like_escape(s: &str) -> String {
@@ -211,23 +311,22 @@ pub fn search(db: &Db, query: &str, filters: &Filters, limit: usize) -> Vec<Hit>
         return run(db, &sql, p).unwrap_or_default();
     }
 
-    let mut fts = build_fts_query(&q);
-    let name_fts = f.name.as_deref().map(build_fts_query).unwrap_or_default();
-    if !name_fts.is_empty() {
-        fts = if fts.is_empty() { format!("name : ({name_fts})") } else { format!("({fts}) AND name : ({name_fts})") };
+    let ft = &db.ft;
+    let mut clauses: Vec<(Occur, Box<dyn Query>)> = Vec::new();
+    if let Some(tq) = text_query(ft, &q, &[ft.f.content, ft.f.name]) {
+        clauses.push((Occur::Must, tq));
     }
-    if !fts.is_empty() {
-        let mut p = vec![Value::Text(fts)];
-        let sql = format!(
-            "SELECT f.path, f.name, f.size, f.mtime, snippet(files_fts, 1, '{HL_START}', '{HL_END}', '…', 24) AS snippet \
-             FROM files_fts JOIN files f ON f.id = files_fts.rowid WHERE files_fts MATCH ?{} ORDER BY rank LIMIT ?",
-            where_clause(&f, &mut p)
-        );
-        p.push(lim.clone());
-        if let Ok(v) = run(db, &sql, p) {
-            return v;
+    if let Some(nq) = f.name.as_deref().and_then(|n| text_query(ft, n, &[ft.f.name])) {
+        clauses.push((Occur::Must, nq));
+    }
+    if !clauses.is_empty() {
+        clauses.extend(filter_clauses(ft, &f));
+        if let Ok(ids) = ft.find(&BooleanQuery::new(clauses), limit) {
+            if let Ok(hits) = load_hits(db, &ids, &q) {
+                return hits;
+            }
         }
-        // некорректный запрос: ищем простым LIKE
+        // сбой индекса: ищем простым LIKE
     }
     let like = format!("%{}%", like_escape(&q));
     let mut p = vec![Value::Text(like.clone()), Value::Text(like)];
@@ -343,21 +442,15 @@ mod tests {
     use super::*;
 
     fn db() -> Db {
-        let db = Db::memory().unwrap();
+        let mut db = Db::memory().unwrap();
         let rows = [
             ("/d/договор.txt", "договор.txt", ".txt", 2048, 100.0, "Договор аренды офиса на 2024 год"),
             ("/d/отчёт.pdf", "отчёт.pdf", ".pdf", 9_000_000, 200.0, "Квартальный отчёт: продажи выросли"),
             ("/e/notes.md", "notes.md", ".md", 100, 300.0, "meeting notes about the contract"),
         ];
         let sep = std::path::MAIN_SEPARATOR.to_string();
-        for (p, n, e, s, m, c) in rows {
-            let p = p.replace('/', &sep);
-            db.conn
-                .execute(
-                    "INSERT INTO files(path,name,ext,size,mtime,ctime,content,indexed_at) VALUES(?1,?2,?3,?4,?5,?5,?6,1)",
-                    rusqlite::params![p, n, e, s, m, c],
-                )
-                .unwrap();
+        for (p, _, _, s, m, c) in rows {
+            db.add_record(&p.replace('/', &sep), s, m, Some(c)).unwrap();
         }
         db
     }
@@ -384,10 +477,40 @@ mod tests {
     }
 
     #[test]
-    fn fts_query() {
-        assert_eq!(build_fts_query("догов арен"), "\"догов\"* \"арен\"*");
-        assert_eq!(build_fts_query("\"точная фраза\""), "\"точная фраза\"");
-        assert_eq!(build_fts_query("OR a OR"), "\"a\"");
+    fn query_words_only() {
+        let ft = Fts::memory();
+        assert!(text_query(&ft, "", &[ft.f.content]).is_none());
+        assert!(text_query(&ft, "OR AND", &[ft.f.content]).is_none());
+        assert!(text_query(&ft, "?! ...", &[ft.f.content]).is_none());
+        assert!(text_query(&ft, "договор", &[ft.f.content]).is_some());
+    }
+
+    #[test]
+    fn boolean_phrase_and_yo() {
+        let mut db = Db::memory().unwrap();
+        db.add_record("/a/1.txt", 10, 1.0, Some("Ёлка стоит в углу комнаты")).unwrap();
+        db.add_record("/a/2.txt", 10, 1.0, Some("в углу стоит шкаф")).unwrap();
+        db.add_record("/a/3.txt", 10, 1.0, Some("ничего общего")).unwrap();
+        let n = |q: &str| search(&db, q, &Filters::default(), 10).len();
+        assert_eq!(n("елка"), 1, "ё и е одно и то же");
+        assert_eq!(n("ёлка"), 1);
+        assert_eq!(n("стоит углу"), 2);
+        assert_eq!(n("\"стоит в углу\""), 1);
+        assert_eq!(n("\"в углу\""), 2);
+        assert_eq!(n("елка OR шкаф"), 2);
+        assert_eq!(n("стоит NOT елка"), 1);
+        assert_eq!(n("NOT елка"), 2);
+        assert_eq!(n("несуществующее"), 0);
+    }
+
+    #[test]
+    fn snippet_marks_match() {
+        let text = format!("{} слово договор аренды {}", "а ".repeat(100), "б ".repeat(100));
+        let s = make_snippet(&text, "догов");
+        assert!(s.starts_with('…') && s.ends_with('…'), "{s}");
+        assert!(s.contains(&format!("{HL_START}договор{HL_END}")), "{s}");
+        assert!(s.chars().count() < 300);
+        assert_eq!(make_snippet("ничего", "догов"), "");
     }
 
     #[test]

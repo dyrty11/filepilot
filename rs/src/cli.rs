@@ -86,6 +86,13 @@ pub fn run(args: &[String], db: &mut Db, settings: &mut Settings, settings_chang
             return 1;
         }
     };
+    if db.needs_rebuild && matches!(cmd.as_str(), "search" | "dups" | "optimize") {
+        let _ = writeln!(err, "Индекс сделан старой версией, перестраиваю поиск (один раз, файлы заново не читаются)…");
+        if let Err(e) = db.rebuild_fts(&mut |_, _| {}) {
+            let _ = writeln!(err, "Ошибка: {e}");
+            return 1;
+        }
+    }
     let result = match cmd.as_str() {
         "help" | "-h" | "--help" | "справка" => {
             let _ = write!(out, "{HELP}");

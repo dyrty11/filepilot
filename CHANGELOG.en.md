@@ -2,6 +2,11 @@
 
 Full history in Russian: [CHANGELOG.md](CHANGELOG.md).
 
+## 2.0.0
+- New search engine: tantivy instead of SQLite FTS5. Indexing is 2.5 times faster (20,000 files, 510 MB of text: 34 seconds before, 14 now), the index on disk is smaller (896 MB to 693 MB), search is twice as fast, and searches with type, size, date and folder filters no longer lose results.
+- The index from the previous version is converted automatically on first start: files are not read again, the text already stored is reused (about 15 seconds for a 900 MB index). The index file shrinks afterwards.
+- "ё" and "е" are treated as the same letter. AND, OR, NOT and quoted phrases work as before.
+
 ## 1.2.0
 - Multi-select in search: Ctrl+click adds a file, Shift+click selects a range. A bar above the list offers Recycle Bin, move, copy to folder, copy paths, select all and clear.
 

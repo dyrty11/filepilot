@@ -1,8 +1,9 @@
 //! Индексация папок: параллельный обход, пакетная запись, отмена, удаление исчезнувших файлов.
 
 use crate::config::{self, now};
-use crate::db::{ext_of, Db};
+use crate::db::{ext_of, Db, UPSERT};
 use crate::extract::{self, Limits};
+use crate::fts::Doc;
 use crate::scan::{ScanConfig, Scanner};
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -56,11 +57,12 @@ pub fn lower_priority() {
 #[cfg(not(windows))]
 pub fn lower_priority() {}
 
-const UPSERT: &str = "INSERT INTO files(path, name, ext, size, mtime, ctime, content, indexed_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8) \
-    ON CONFLICT(path) DO UPDATE SET name=excluded.name, ext=excluded.ext, size=excluded.size, mtime=excluded.mtime, ctime=excluded.ctime, content=excluded.content, indexed_at=excluded.indexed_at";
-
 /// Индексирует папки. При отмене ставит `cancelled` и ничего не удаляет из индекса.
 pub fn index_folders(db: &mut Db, folders: &[String], exclude: &[String], cancel: &AtomicBool, on_progress: Progress) -> rusqlite::Result<IndexStats> {
+    // индекс прежней версии или разошедшийся с таблицей: поиск строится заново из уже сохранённого текста
+    if !db.fts_consistent() {
+        db.rebuild_fts(&mut |done, total| on_progress(done, total, "обновляю формат индекса (один раз)"))?;
+    }
     let roots: Vec<String> = folders.iter().filter(|f| std::path::Path::new(f).is_dir()).cloned().collect();
     let mut known: HashMap<String, (i64, f64)> = HashMap::new();
     {
@@ -107,12 +109,15 @@ pub fn index_folders(db: &mut Db, folders: &[String], exclude: &[String], cancel
             let paths: Vec<String> = readable.iter().map(|&i| todo[i].0 .0.clone()).collect();
             let texts = extract::extract_many(&paths, &lim);
             let content: HashMap<usize, Option<String>> = readable.into_iter().zip(texts).collect();
+            let mut docs: Vec<Doc> = Vec::with_capacity(todo.len());
             let tx = db.conn.transaction()?;
             {
                 let mut st = tx.prepare_cached(UPSERT)?;
                 for (i, (it, is_new)) in todo.iter().enumerate() {
                     let c = content.get(&i).cloned().flatten();
-                    st.execute(rusqlite::params![it.0, it.1, ext_of(&it.1), it.2 as i64, it.3, it.4, c, started])?;
+                    let ext = ext_of(&it.1);
+                    let id: i64 = st.query_row(rusqlite::params![it.0, it.1, ext, it.2 as i64, it.3, it.4, c, started], |r| r.get(0))?;
+                    docs.push(Doc { id, path: it.0.clone(), name: it.1.clone(), ext, size: it.2, mtime: it.3, content: c });
                     if *is_new {
                         stats.added += 1;
                     } else {
@@ -121,19 +126,13 @@ pub fn index_folders(db: &mut Db, folders: &[String], exclude: &[String], cancel
                 }
             }
             tx.commit()?;
+            db.ft.put(&docs).map_err(crate::db::fts_err)?;
         }
     }
     on_progress(stats.total, stats.total, "");
     if !stats.cancelled {
-        let gone: Vec<&String> = known.keys().filter(|p| !seen.contains(*p) && under(p, &roots)).collect();
-        let tx = db.conn.transaction()?;
-        {
-            let mut st = tx.prepare("DELETE FROM files WHERE path = ?1")?;
-            for p in &gone {
-                st.execute([p])?;
-            }
-        }
-        tx.commit()?;
+        let gone: Vec<String> = known.keys().filter(|p| !seen.contains(*p) && under(p, &roots)).cloned().collect();
+        db.forget(&gone)?;
         stats.removed = gone.len() as u64;
     }
     Ok(stats)

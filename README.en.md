@@ -82,7 +82,7 @@ Once a day (can be turned off in Settings) the program makes one request to GitH
 
 ## For developers
 
-The code is in `rs/`. The core (`rs/src/*.rs`: SQLite FTS5 index, search, duplicates, disk map, rules, updates) runs without a window and without Windows; the window is built with egui (`rs/src/bin/filepilot-gui`).
+The code is in `rs/`. The core (`rs/src/*.rs`: SQLite and tantivy index, search, duplicates, disk map, rules, updates) runs without a window and without Windows; the window is built with egui (`rs/src/bin/filepilot-gui`).
 
 ```
 cd rs

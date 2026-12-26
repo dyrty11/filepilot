@@ -123,7 +123,8 @@ impl App {
             settings.hotkey_seen = true;
             let _ = settings.save();
         }
-        let start_index = settings.auto_index && !settings.folders.is_empty();
+        // индекс старой версии (FTS5) один раз переводится на новый поиск: из уже сохранённого текста, файлы заново не читаются
+        let start_index = (settings.auto_index && !settings.folders.is_empty()) || db.needs_rebuild;
         // после обновления один раз показываем, что изменилось; при первой установке окно не нужно
         let whats_new = changelog::since(changelog_text(), &settings.last_seen_version, config::VERSION, 5);
         if settings.last_seen_version != config::VERSION {
@@ -169,7 +170,7 @@ impl App {
     }
 
     fn begin_index(&mut self, ctx: &egui::Context) {
-        if self.index.running() || self.settings.folders.is_empty() {
+        if self.index.running() || (self.settings.folders.is_empty() && !self.db.needs_rebuild) {
             return;
         }
         let (folders, exclude) = (self.settings.folders.clone(), self.settings.exclude.clone());
@@ -183,6 +184,7 @@ impl App {
 
     fn poll(&mut self, ctx: &egui::Context) {
         if let Some(r) = self.index.take() {
+            self.db.needs_rebuild = false;
             self.stats = self.db.stats();
             self.data_gen += 1;
             self.note = match r {
