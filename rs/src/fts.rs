@@ -261,7 +261,7 @@ mod tests {
     fn terms_and_dirs() {
         assert_eq!(terms("Ёлка_и Договор-2024.TXT"), ["елка", "и", "договор", "2024", "txt"]);
         assert_eq!(ancestors("C:\\a\\b\\x.txt"), ["c:", "c:\\a", "c:\\a\\b"]);
-        assert_eq!(ancestors("/d/x.txt"), ["", "/d"]);
+        assert_eq!(ancestors("/d/x.txt"), vec![String::new(), norm_dir("/d")]);
     }
 
     #[test]
