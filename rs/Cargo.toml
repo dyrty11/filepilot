@@ -1,7 +1,7 @@
 [package]
 name = "filepilot"
 build = "build.rs"
-version = "2.0.0"
+version = "2.1.0"
 edition = "2021"
 description = "FilePilot: поиск по содержимому файлов, дубликаты, карта диска, правила сортировки"
 license = "MIT"
@@ -53,7 +53,7 @@ pdf-extract = "0.12"
 tempfile = "3"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_System_Threading", "Win32_Globalization", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_System_Registry", "Win32_System_Threading", "Win32_Globalization", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }
 rfd = { version = "0.18", default-features = false }
 tray-icon = "0.28"
 

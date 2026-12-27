@@ -2,7 +2,7 @@
 
 use super::theme::*;
 use super::{disk, dupes, jobs::Job, rules, search, settings_tab, shell};
-use eframe::egui::{self, Color32, RichText};
+use eframe::egui::{self, RichText};
 use filepilot::changelog::{self, Entry};
 use filepilot::config::{self, human_size};
 use filepilot::db::{Db, Stats};
@@ -308,7 +308,7 @@ impl App {
 
     fn update_banner(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         if self.restart {
-            card().fill(ACCENT_DIM).inner_margin(12.0).show(ui, |ui| {
+            card().fill(pal().accent_soft).inner_margin(12.0).show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.label(RichText::new(tr("Обновление установлено. Перезапустите программу.", "Update installed. Restart the program.")).strong());
                     if ui.add(primary(tr("Перезапустить", "Restart"))).clicked() {
@@ -324,7 +324,7 @@ impl App {
         }
         let Some(rel) = self.new_release.clone() else { return };
         let installing = self.install.running();
-        card().fill(ACCENT_DIM).inner_margin(12.0).show(ui, |ui| {
+        card().fill(pal().accent_soft).inner_margin(12.0).show(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
                 ui.label(RichText::new(format!("{} {}", tr("Доступна версия", "Version available:"), rel.version)).strong());
                 if installing {
@@ -353,10 +353,10 @@ impl App {
     }
 
     fn side(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
-        egui::Panel::left("nav").resizable(false).exact_size(230.0).frame(egui::Frame::new().fill(DEEP).inner_margin(16.0)).show(ui, |ui| {
+        egui::Panel::left("nav").resizable(false).exact_size(230.0).frame(egui::Frame::new().fill(pal().side).inner_margin(16.0)).show(ui, |ui| {
             ui.horizontal(|ui| {
                 if let Some(t) = &self.logo {
-                    ui.add(egui::Image::new(t).fit_to_exact_size(egui::vec2(40.0, 40.0)).corner_radius(10));
+                    ui.add(egui::Image::new(t).fit_to_exact_size(egui::vec2(40.0, 40.0)).corner_radius(8));
                 }
                 ui.vertical(|ui| {
                     ui.label(RichText::new("FilePilot").size(20.0).strong());
@@ -365,12 +365,7 @@ impl App {
             });
             ui.add_space(10.0);
             for t in Tab::ALL {
-                let on = self.tab == t;
-                let btn = egui::Button::new(RichText::new(t.label()).size(15.0).color(if on { Color32::WHITE } else { Color32::from_gray(200) }))
-                    .fill(if on { ACCENT } else { Color32::TRANSPARENT })
-                    .corner_radius(20)
-                    .min_size(egui::vec2(ui.available_width(), 38.0));
-                if ui.add(btn).clicked() {
+                if nav_item(ui, self.tab == t, t.label(), ui.available_width()).clicked() {
                     self.tab = t;
                 }
             }
@@ -379,9 +374,9 @@ impl App {
                 if running {
                     let (d, t, _) = self.index.progress();
                     if t > 0 {
-                        ui.add(egui::ProgressBar::new((d as f32 / t as f32).min(1.0)).desired_height(10.0).corner_radius(5).fill(ACCENT));
+                        ui.add(egui::ProgressBar::new((d as f32 / t as f32).min(1.0)).desired_height(10.0).corner_radius(3).fill(pal().accent));
                     } else {
-                        ui.add(egui::ProgressBar::new(0.0).animate(true).desired_height(10.0).corner_radius(5).fill(ACCENT));
+                        ui.add(egui::ProgressBar::new(0.0).animate(true).desired_height(10.0).corner_radius(3).fill(pal().accent));
                     }
                     ui.label(muted(format!("{} {d}", tr("Просмотрено:", "Scanned:"))));
                     if ui.add(pill(tr("Остановить", "Stop"))).clicked() {
@@ -576,9 +571,10 @@ fn apply_theme(ctx: &egui::Context) {
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        super::theme::sync(&ctx);
         self.poll(&ctx);
         self.side(ui, &ctx);
-        egui::Panel::bottom("note").frame(egui::Frame::new().fill(DEEP).inner_margin(egui::Margin::symmetric(16, 8))).show(ui, |ui| {
+        egui::Panel::bottom("note").frame(egui::Frame::new().fill(pal().side).inner_margin(egui::Margin::symmetric(16, 8))).show(ui, |ui| {
             let (text, bad) = &self.note;
             ui.label(
                 RichText::new(if text.is_empty() {
@@ -586,10 +582,10 @@ impl eframe::App for App {
                 } else {
                     text.as_str()
                 })
-                .color(if *bad { ORANGE } else { MUTED }),
+                .color(if *bad { pal().warn } else { pal().muted }),
             );
         });
-        egui::CentralPanel::default().frame(egui::Frame::new().fill(Color32::BLACK).inner_margin(18.0)).show(ui, |ui| {
+        egui::CentralPanel::default().frame(egui::Frame::new().fill(pal().bg).inner_margin(18.0)).show(ui, |ui| {
             self.update_banner(ui, &ctx);
             let mut cx = Cx {
                 ctx: &ctx,

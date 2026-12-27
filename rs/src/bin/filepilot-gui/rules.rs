@@ -117,7 +117,7 @@ impl RulesTab {
             "There is no permanent deletion: the harshest action is the Recycle Bin. Start with “Dry run”.",
         )));
         ui.horizontal_top(|ui| {
-            egui::Frame::new().fill(DEEP).corner_radius(24).inner_margin(12.0).show(ui, |ui| {
+            egui::Frame::new().fill(pal().side).corner_radius(8).inner_margin(12.0).show(ui, |ui| {
                 ui.set_width(240.0);
                 ui.set_min_height(ui.available_height());
                 ui.vertical(|ui| {
@@ -132,8 +132,9 @@ impl RulesTab {
                             let on = self.sel == Some(i);
                             if ui
                                 .add(
-                                    egui::Button::new(RichText::new(&r.name).color(if on { egui::Color32::WHITE } else { egui::Color32::from_gray(210) }))
-                                        .fill(if on { ACCENT_DIM } else { egui::Color32::TRANSPARENT })
+                                    egui::Button::new(RichText::new(&r.name).color(if on { pal().text } else { pal().text2 }))
+                                        .fill(if on { pal().accent_soft } else { egui::Color32::TRANSPARENT })
+                                        .stroke(egui::Stroke::NONE)
                                         .min_size(egui::vec2(180.0, 28.0)),
                                 )
                                 .clicked()
@@ -232,7 +233,7 @@ impl RulesTab {
             ui.set_width(ui.available_width());
             match res {
                 Err(e) => {
-                    ui.colored_label(ORANGE, e);
+                    ui.colored_label(pal().warn, e);
                 }
                 Ok(items) => {
                     let errs = items.iter().filter(|d| d.error.is_some()).count();
@@ -258,7 +259,7 @@ impl RulesTab {
                             let name = std::path::Path::new(&d.file).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| d.file.clone());
                             let text = format!("{name}{dest}");
                             match &d.error {
-                                Some(e) => ui.add(egui::Label::new(RichText::new(format!("{text}  ({e})")).color(ORANGE)).truncate()),
+                                Some(e) => ui.add(egui::Label::new(RichText::new(format!("{text}  ({e})")).color(pal().warn)).truncate()),
                                 None => ui.add(egui::Label::new(text).truncate()),
                             };
                         }

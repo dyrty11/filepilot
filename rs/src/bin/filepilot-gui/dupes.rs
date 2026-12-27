@@ -81,7 +81,7 @@ impl DupesTab {
             ui.add_enabled(!running, egui::Checkbox::new(&mut self.any_ext, tr("искать среди разных форматов", "match across formats")));
             if running {
                 let (d, t, _) = self.job.progress();
-                ui.add(egui::ProgressBar::new(if t > 0 { d as f32 / t as f32 } else { 0.0 }).desired_width(180.0).fill(ACCENT));
+                ui.add(egui::ProgressBar::new(if t > 0 { d as f32 / t as f32 } else { 0.0 }).desired_width(180.0).fill(pal().accent));
                 if ui.add(pill(tr("Остановить", "Stop"))).clicked() {
                     self.job.stop();
                 }
@@ -123,7 +123,7 @@ impl DupesTab {
             }
             let n = self.selected.len();
             if self.confirm {
-                ui.label(RichText::new(format!("{} {n}?", tr("В корзину файлов:", "Move to Recycle Bin:"))).color(ORANGE));
+                ui.label(RichText::new(format!("{} {n}?", tr("В корзину файлов:", "Move to Recycle Bin:"))).color(pal().warn));
                 if ui.add(danger(tr("Да, в корзину", "Yes, move"))).clicked() {
                     let lists: Vec<Vec<String>> = self.groups.iter().map(|g| g.files.clone()).collect();
                     let (done, errs) = duplicates::trash_selected(cx.db, &lists, &self.selected);

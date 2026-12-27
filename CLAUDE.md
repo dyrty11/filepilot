@@ -2,6 +2,9 @@
 
 Windows-приложение (Rust, egui/eframe 0.38, MIT), владелец dyrty11. Язык общения: русский, коротко. Делать и выпускать, небольшими этапами.
 
+## Оформление (с 2.1.0, по просьбе владельца)
+- Как у Argus (Windows 11, Fluent): `rs/src/bin/filepilot-gui/theme.rs` (тот же код, что в MacroPilot `theme.rs`): палитра `pal()` для светлой и тёмной темы, обновляется `theme::sync` в начале кадра; акцент из реестра Windows; радиусы 4 и 8; `nav_item`, `selection_bar`, `card()`, `primary()`. Цвета брать только из `pal()`, своих констант не заводить. Для снимков `FILEPILOT_THEME=light|dark`. Изменения темы вносить в оба репозитория.
+
 ## Устройство (папка `rs/`)
 - Библиотека `src/lib.rs`: `db` (SQLite: файлы и их текст, `%APPDATA%\FilePilot\index.db`) и `fts` (tantivy, обратный индекс в `index.tv` рядом; номер документа = `files.id`, текст в индексе не хранится), `indexer`, `scan`, `extract` (txt, docx, xlsx, pdf и др.), `search` (операторы `ext: in: name: older: newer: bigger: smaller:`, сортировка `sort_hits`), `duplicates`, `diskmap`, `rules`, `fileops` (всегда в корзину), `settings`, `update` (самообновление, SHA-256), `i18n`.
 - Консоль: `src/cli.rs` (логика, тесты) и `src/bin/cli.rs` (бинарник `fp`, собирать для проверки `cargo build --no-default-features --bin fp`); в релиз кладётся `fp.exe` отдельным файлом и в Portable. Окно «Что нового»: `src/changelog.rs` + `include_str!` обоих CHANGELOG (при релизе запись версии в CHANGELOG.md и .en.md обязательна).

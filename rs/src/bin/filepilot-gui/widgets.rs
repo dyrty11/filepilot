@@ -22,9 +22,9 @@ pub fn marked_job(text: &str, size: f32, base: Color32, wrap_w: f32, rows: usize
         };
         let one_line = body.replace(['\n', '\r'], " ");
         if !one_line.is_empty() {
-            let mut f = fmt(size, if hl { Color32::WHITE } else { base });
+            let mut f = fmt(size, if hl { pal().text } else { base });
             if hl {
-                f.background = ACCENT_DIM;
+                f.background = pal().accent_soft;
             }
             job.append(&one_line, 0.0, f);
         }
@@ -48,8 +48,8 @@ pub fn ranged_job(text: &str, ranges: &[(usize, usize)], size: f32, base: Color3
             continue;
         }
         job.append(&text[pos..a], 0.0, mono(base));
-        let mut f = mono(Color32::WHITE);
-        f.background = ACCENT_DIM;
+        let mut f = mono(pal().text);
+        f.background = pal().accent_soft;
         job.append(&text[a..b], 0.0, f);
         pos = b;
     }
@@ -76,8 +76,8 @@ pub fn stat(ui: &mut egui::Ui, value: impl Into<String>, label: &str) {
 /// Горизонтальный столбик доли (0..1) с подписью справа от него.
 pub fn bar(ui: &mut egui::Ui, share: f32, color: Color32, width: f32) {
     let (rect, _) = ui.allocate_exact_size(egui::vec2(width, 10.0), egui::Sense::hover());
-    ui.painter().rect_filled(rect, 5, PILL);
+    ui.painter().rect_filled(rect, 3, pal().control);
     let mut fill = rect;
     fill.set_width((rect.width() * share.clamp(0.0, 1.0)).max(4.0));
-    ui.painter().rect_filled(fill, 5, color);
+    ui.painter().rect_filled(fill, 3, color);
 }

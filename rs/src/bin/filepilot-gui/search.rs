@@ -5,7 +5,7 @@ use super::jobs::Job;
 use super::shell;
 use super::theme::*;
 use super::widgets::{clip, marked_job, ranged_job};
-use eframe::egui::{self, Color32, FontId, RichText, Sense};
+use eframe::egui::{self, FontId, RichText, Sense};
 use filepilot::config::{format_time, human_size};
 use filepilot::db::Db;
 use filepilot::i18n::tr;
@@ -159,7 +159,7 @@ impl SearchTab {
 
         ui.add_space(4.0);
         if self.job.running() {
-            ui.add(egui::ProgressBar::new(0.0).animate(true).desired_height(4.0).fill(ACCENT));
+            ui.add(egui::ProgressBar::new(0.0).animate(true).desired_height(4.0).fill(pal().accent));
         }
         let have_preview = self.preview.is_some();
         let list_w = if have_preview { (ui.available_width() * 0.46).max(340.0) } else { ui.available_width() };
@@ -334,24 +334,27 @@ impl SearchTab {
                 let (rect, resp) = ui.allocate_exact_size(egui::vec2(width - 8.0, ROW_H - 6.0), Sense::click());
                 let on = self.selected == Some(i) || self.marked.contains(&h.path);
                 let bg = if on {
-                    ACCENT_DIM
+                    pal().accent_soft
                 } else if resp.hovered() {
-                    Color32::from_rgb(0x26, 0x26, 0x2a)
+                    pal().hover
                 } else {
-                    CARD
+                    pal().surface
                 };
-                ui.painter().rect_filled(rect, 18, bg);
+                ui.painter().rect_filled(rect, 6, bg);
+                if on {
+                    selection_bar(ui, rect);
+                }
                 let inner = rect.shrink2(egui::vec2(14.0, 8.0));
                 let p = ui.painter();
-                let name = p.layout_no_wrap(h.name.clone(), FontId::proportional(15.0), Color32::WHITE);
-                let meta = p.layout_no_wrap(format!("{} · {}", human_size(h.size), format_time(h.mtime)), FontId::proportional(12.0), MUTED);
-                p.galley(inner.left_top(), name, Color32::WHITE);
-                p.galley(egui::pos2(inner.right() - meta.size().x, inner.top() + 2.0), meta, MUTED);
-                let path = p.layout_job(marked_job(&h.path, 12.0, MUTED, inner.width(), 1));
-                p.galley(egui::pos2(inner.left(), inner.top() + 22.0), path, MUTED);
+                let name = p.layout_no_wrap(h.name.clone(), FontId::proportional(15.0), pal().text);
+                let meta = p.layout_no_wrap(format!("{} · {}", human_size(h.size), format_time(h.mtime)), FontId::proportional(12.0), pal().muted);
+                p.galley(inner.left_top(), name, pal().text);
+                p.galley(egui::pos2(inner.right() - meta.size().x, inner.top() + 2.0), meta, pal().muted);
+                let path = p.layout_job(marked_job(&h.path, 12.0, pal().muted, inner.width(), 1));
+                p.galley(egui::pos2(inner.left(), inner.top() + 22.0), path, pal().muted);
                 if !h.snippet.is_empty() {
-                    let sn = p.layout_job(marked_job(&h.snippet, 13.0, Color32::from_gray(190), inner.width(), 2));
-                    p.galley(egui::pos2(inner.left(), inner.top() + 40.0), sn, Color32::from_gray(190));
+                    let sn = p.layout_job(marked_job(&h.snippet, 13.0, pal().text2, inner.width(), 2));
+                    p.galley(egui::pos2(inner.left(), inner.top() + 40.0), sn, pal().text2);
                 }
                 if resp.clicked() {
                     let m = ui.input(|inp| inp.modifiers);
@@ -450,7 +453,7 @@ impl SearchTab {
             }));
             let w = ui.available_width() - 8.0;
             egui::ScrollArea::both().auto_shrink([false, false]).show(ui, |ui| {
-                let job = ranged_job(shown, &matches, 13.0, Color32::from_gray(200), w);
+                let job = ranged_job(shown, &matches, 13.0, pal().text2, w);
                 ui.label(job);
             });
         });
