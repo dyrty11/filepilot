@@ -1,6 +1,8 @@
 //! Вкладка «Поиск»: строка запроса с операторами, фильтры, список результатов и просмотр найденного текста.
 
 use super::app::{file_menu, Cx, Prompt};
+use super::fx;
+use super::icons::Icon;
 use super::jobs::Job;
 use super::shell;
 use super::theme::*;
@@ -40,11 +42,28 @@ pub struct SearchTab {
     preview: Option<(String, String)>,
     seen_gen: u64,
     searched: bool,
+    started: Option<Instant>,
+    last_ms: Option<f32>,
+    last_at: Option<Instant>,
 }
 
 impl SearchTab {
     pub fn with_query(q: String) -> SearchTab {
         SearchTab { query: q, ..Default::default() }
+    }
+
+    /// Время последнего поиска, мс.
+    pub fn last_ms(&self) -> Option<f32> {
+        self.last_ms
+    }
+
+    /// Поиск закончился меньше двух секунд назад (для графика).
+    pub fn recent(&self) -> bool {
+        self.last_at.is_some_and(|t| t.elapsed() < Duration::from_secs(2))
+    }
+
+    pub fn found(&self) -> usize {
+        self.hits.len()
     }
 
     fn filters(&self) -> Filters {
@@ -70,6 +89,7 @@ impl SearchTab {
         }
         let (q, f) = (self.query.clone(), if cx.settings.filters_enabled { self.filters() } else { Filters::default() });
         self.ran_key = Some(key);
+        self.started = Some(Instant::now());
         self.shown_query = q.clone();
         self.job.start(cx.ctx, move |_, _| match Db::open_default() {
             Ok(db) => search::search(&db, &q, &f, 300),
@@ -84,6 +104,10 @@ impl SearchTab {
 
     pub fn ui(&mut self, ui: &mut egui::Ui, cx: &mut Cx) {
         if let Some(h) = self.job.take() {
+            if let Some(t) = self.started.take() {
+                self.last_ms = Some(t.elapsed().as_secs_f32() * 1000.0);
+                self.last_at = Some(Instant::now());
+            }
             self.by_relevance = h;
             self.hits = self.by_relevance.clone();
             search::sort_hits(&mut self.hits, self.sort, self.sort_desc);
@@ -344,10 +368,19 @@ impl SearchTab {
                 if on {
                     selection_bar(ui, rect);
                 }
-                let inner = rect.shrink2(egui::vec2(14.0, 8.0));
+                let (icon, color) = file_kind(&h.name);
+                let tile_r = egui::Rect::from_min_size(rect.left_top() + egui::vec2(14.0, 12.0), egui::vec2(34.0, 34.0));
+                let tint = egui::Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), 38);
+                ui.painter().rect_filled(tile_r, 6, tint);
+                super::icons::draw(ui.painter(), icon, tile_r.center(), 20.0, color);
+                let inner = egui::Rect::from_min_max(egui::pos2(rect.left() + 60.0, rect.top() + 8.0), egui::pos2(rect.right() - 14.0, rect.bottom() - 8.0));
                 let p = ui.painter();
-                let name = p.layout_no_wrap(h.name.clone(), FontId::proportional(15.0), pal().text);
-                let meta = p.layout_no_wrap(format!("{} · {}", human_size(h.size), format_time(h.mtime)), FontId::proportional(12.0), pal().muted);
+                let meta = p.layout_no_wrap(format!("{} · {}", human_size(h.size), format_time(h.mtime)), FontId::monospace(12.0), pal().muted);
+                let name = p.layout_no_wrap(
+                    clip(&h.name, ((inner.width() - meta.size().x - 12.0) / 8.0).max(8.0) as usize).to_string(),
+                    FontId::proportional(15.0),
+                    pal().text,
+                );
                 p.galley(inner.left_top(), name, pal().text);
                 p.galley(egui::pos2(inner.right() - meta.size().x, inner.top() + 2.0), meta, pal().muted);
                 let path = p.layout_job(marked_job(&h.path, 12.0, pal().muted, inner.width(), 1));
@@ -425,11 +458,17 @@ impl SearchTab {
 
     fn preview_ui(&mut self, ui: &mut egui::Ui, cx: &mut Cx) {
         let Some((path, content)) = self.preview.clone() else { return };
+        let t = fx::anim(cx.ctx, "preview-in", if self.preview.is_some() { 1.0 } else { 0.0 });
         card().show(ui, |ui| {
+            ui.set_opacity(t.max(0.2));
             ui.set_width(ui.available_width());
             ui.set_height(ui.available_height());
             let name = std::path::Path::new(&path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-            ui.label(RichText::new(name).size(17.0).strong());
+            let (icon, color) = file_kind(&name);
+            ui.horizontal(|ui| {
+                fx::tile(ui, icon, color, 36.0);
+                ui.label(RichText::new(clip(&name, 40)).size(17.0).strong());
+            });
             ui.label(muted(&path));
             ui.horizontal_wrapped(|ui| {
                 if ui.add(primary(tr("Открыть", "Open"))).clicked() {
@@ -457,5 +496,21 @@ impl SearchTab {
                 ui.label(job);
             });
         });
+    }
+}
+
+/// Значок и цвет по расширению файла.
+fn file_kind(name: &str) -> (Icon, egui::Color32) {
+    let ext = name.rsplit_once('.').map(|(_, e)| e.to_lowercase()).unwrap_or_default();
+    let pal = &super::theme::PALETTE;
+    match ext.as_str() {
+        "xlsx" | "xls" | "csv" | "ods" | "tsv" => (Icon::Sheet, pal[2]),
+        "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "svg" => (Icon::Image, pal[4]),
+        "zip" | "rar" | "7z" | "tar" | "gz" => (Icon::Archive, pal[1]),
+        "rs" | "py" | "js" | "ts" | "html" | "css" | "json" | "xml" | "c" | "cpp" | "h" | "java" | "go" | "toml" | "yml" | "yaml" | "sh" | "bat" | "ps1" => {
+            (Icon::Code, pal[3])
+        }
+        "txt" | "md" | "log" | "pdf" | "docx" | "doc" | "odt" | "rtf" | "pptx" | "epub" | "fb2" => (Icon::File, pal[0]),
+        _ => (Icon::File, pal[7]),
     }
 }

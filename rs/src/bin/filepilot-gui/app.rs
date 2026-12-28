@@ -1,5 +1,7 @@
 //! Окно: боковая панель, вкладки, фоновая индексация, общие окна запросов (переименовать, куда перенести, в корзину).
 
+use super::fx::{self, Metric, Series};
+use super::icons::Icon;
 use super::theme::*;
 use super::{disk, dupes, jobs::Job, rules, search, settings_tab, shell};
 use eframe::egui::{self, RichText};
@@ -36,7 +38,6 @@ pub enum Tab {
 }
 
 impl Tab {
-    const ALL: [Tab; 6] = [Tab::Search, Tab::Dupes, Tab::Disk, Tab::Rules, Tab::Index, Tab::Settings];
     fn label(self) -> &'static str {
         match self {
             Tab::Search => tr("Поиск", "Search"),
@@ -103,6 +104,12 @@ pub struct App {
     disk: disk::DiskTab,
     rules: rules::RulesTab,
     set: settings_tab::SettingsTab,
+    files_s: Series,
+    ms_s: Series,
+    idx_s: Series,
+    rate: f32,
+    rate_n: u64,
+    rate_t: Instant,
 }
 
 impl App {
@@ -166,6 +173,12 @@ impl App {
             dupes: dupes::DupesTab::default(),
             disk: disk::DiskTab::default(),
             set: settings_tab::SettingsTab::default(),
+            files_s: Series::new(),
+            ms_s: Series::new(),
+            idx_s: Series::new(),
+            rate: 0.0,
+            rate_n: 0,
+            rate_t: Instant::now(),
         }
     }
 
@@ -352,50 +365,6 @@ impl App {
         ui.add_space(6.0);
     }
 
-    fn side(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
-        egui::Panel::left("nav").resizable(false).exact_size(230.0).frame(egui::Frame::new().fill(pal().side).inner_margin(16.0)).show(ui, |ui| {
-            ui.horizontal(|ui| {
-                if let Some(t) = &self.logo {
-                    ui.add(egui::Image::new(t).fit_to_exact_size(egui::vec2(40.0, 40.0)).corner_radius(8));
-                }
-                ui.vertical(|ui| {
-                    ui.label(RichText::new("FilePilot").size(20.0).strong());
-                    ui.label(muted(format!("{} {}", tr("версия", "version"), config::VERSION)));
-                });
-            });
-            ui.add_space(10.0);
-            for t in Tab::ALL {
-                if nav_item(ui, self.tab == t, t.label(), ui.available_width()).clicked() {
-                    self.tab = t;
-                }
-            }
-            ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
-                let running = self.index.running();
-                if running {
-                    let (d, t, _) = self.index.progress();
-                    if t > 0 {
-                        ui.add(egui::ProgressBar::new((d as f32 / t as f32).min(1.0)).desired_height(10.0).corner_radius(3).fill(pal().accent));
-                    } else {
-                        ui.add(egui::ProgressBar::new(0.0).animate(true).desired_height(10.0).corner_radius(3).fill(pal().accent));
-                    }
-                    ui.label(muted(format!("{} {d}", tr("Просмотрено:", "Scanned:"))));
-                    if ui.add(pill(tr("Остановить", "Stop"))).clicked() {
-                        self.index.stop();
-                    }
-                } else if ui.add_enabled(!self.settings.folders.is_empty(), primary(tr("Индексировать", "Index now"))).clicked() {
-                    self.start_index = true;
-                }
-                ui.add_space(8.0);
-                theme_card_stats(ui, &self.stats, self.settings.folders.len());
-                ui.add_space(6.0);
-                if ui.add(pill(tr("Что нового", "What's new"))).clicked() {
-                    self.whats_new = changelog::since(changelog_text(), "0", config::VERSION, 5);
-                }
-                let _ = ctx;
-            });
-        });
-    }
-
     fn whats_new_window(&mut self, ctx: &egui::Context) {
         if self.whats_new.is_empty() {
             return;
@@ -546,15 +515,6 @@ impl App {
     }
 }
 
-fn theme_card_stats(ui: &mut egui::Ui, s: &Stats, folders: usize) {
-    card().inner_margin(12.0).show(ui, |ui| {
-        ui.set_width(ui.available_width());
-        ui.label(RichText::new(format!("{} {}", s.files, tr("файлов", "files"))).strong());
-        ui.label(muted(format!("{} · {} {}", human_size(s.bytes), folders, tr("папок", "folders"))));
-        ui.label(muted(format!("{} {}", tr("Индекс:", "Index:"), human_size(s.db_bytes))));
-    });
-}
-
 /// Текст истории изменений на языке интерфейса (вшит в exe при сборке).
 fn changelog_text() -> &'static str {
     if i18n::is_en() {
@@ -568,48 +528,212 @@ fn apply_theme(ctx: &egui::Context) {
     super::theme::apply(ctx);
 }
 
+impl App {
+    /// Скорость индексации (файлов в секунду) и точки графиков.
+    fn sample(&mut self) {
+        let running = self.index.running();
+        let (done, total, _) = self.index.progress();
+        let dt = self.rate_t.elapsed().as_secs_f32();
+        if dt >= 0.25 {
+            let now = if running { (done.saturating_sub(self.rate_n)) as f32 / dt } else { 0.0 };
+            self.rate = if running { self.rate * 0.5 + now * 0.5 } else { 0.0 };
+            self.rate_n = if running { done } else { 0 };
+            self.rate_t = Instant::now();
+        }
+        self.files_s.tick(self.rate);
+        let frac = if running {
+            if total > 0 {
+                (done as f32 / total as f32).clamp(0.0, 1.0).max(0.05)
+            } else {
+                0.5
+            }
+        } else {
+            0.0
+        };
+        self.idx_s.tick(frac);
+        let ms = self.search.last_ms().unwrap_or(0.0);
+        self.ms_s.tick(if self.search.recent() { ms } else { 0.0 });
+    }
+
+    fn header(&mut self, ui: &mut egui::Ui) {
+        let p = pal();
+        egui::Panel::top("nav").frame(egui::Frame::new().fill(p.bg).inner_margin(egui::Margin { left: 14, right: 14, top: 8, bottom: 2 })).show(ui, |ui| {
+            ui.horizontal(|ui| {
+                if let Some(t) = &self.logo {
+                    ui.add(egui::Image::new(t).fit_to_exact_size(egui::vec2(28.0, 28.0)).corner_radius(6));
+                }
+                ui.add_space(6.0);
+                fx::nav(
+                    ui,
+                    &mut self.tab,
+                    &[
+                        (Tab::Search, Icon::Search, Tab::Search.label()),
+                        (Tab::Dupes, Icon::Copy, Tab::Dupes.label()),
+                        (Tab::Disk, Icon::Pie, Tab::Disk.label()),
+                        (Tab::Rules, Icon::Funnel, Tab::Rules.label()),
+                        (Tab::Index, Icon::Database, Tab::Index.label()),
+                        (Tab::Settings, Icon::Gear, Tab::Settings.label()),
+                    ],
+                );
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if self.index.running() {
+                        if ui.add(pill(tr("Остановить", "Stop"))).clicked() {
+                            self.index.stop();
+                        }
+                    } else if ui.add_enabled(!self.settings.folders.is_empty(), primary(tr("Индексировать", "Index now"))).clicked() {
+                        self.start_index = true;
+                    }
+                    if ui.add(pill(tr("Что нового", "What's new"))).clicked() {
+                        self.whats_new = changelog::since(changelog_text(), "0", config::VERSION, 5);
+                    }
+                });
+            });
+        });
+    }
+
+    fn band(&mut self, ui: &mut egui::Ui) {
+        let p = pal();
+        let ctx = ui.ctx().clone();
+        let running = self.index.running();
+        let (done, total, _) = self.index.progress();
+        let files = fx::anim(&ctx, "files", self.stats.files as f32).round() as u64;
+        let (size_n, size_u) = {
+            let t = human_size(self.stats.bytes);
+            match t.split_once(' ') {
+                Some((a, b)) => (a.to_string(), b.to_string()),
+                None => (t, String::new()),
+            }
+        };
+        let (ms_big, ms_unit) = match self.search.last_ms() {
+            Some(ms) if ms >= 10.0 => (format!("{ms:.0}"), tr("мс", "ms").to_string()),
+            Some(ms) => (format!("{ms:.1}"), tr("мс", "ms").to_string()),
+            None => ("—".to_string(), String::new()),
+        };
+        let found = self.search.found();
+        let (idx_big, idx_unit, idx_sub) = if running {
+            if total > 0 {
+                (format!("{:.0}", (done as f32 / total as f32 * 100.0).min(100.0)), "%".to_string(), format!("{} {done}", tr("Просмотрено:", "Scanned:")))
+            } else {
+                ("…".to_string(), String::new(), format!("{} {done}", tr("Просмотрено:", "Scanned:")))
+            }
+        } else {
+            (tr("Готов", "Idle").to_string(), String::new(), tr("ничего не делает", "nothing running").to_string())
+        };
+        let rate_scale = self.files_s.max().max(20.0);
+        let ms_scale = self.ms_s.max().max(30.0);
+        egui::Panel::top("band").frame(egui::Frame::new().fill(p.bg).inner_margin(egui::Margin { left: 14, right: 14, top: 6, bottom: 10 })).show(ui, |ui| {
+            fx::band(
+                ui,
+                96.0,
+                &[
+                    Metric {
+                        label: tr("Файлы", "Files"),
+                        color: PALETTE[0],
+                        big: files.to_string(),
+                        unit: String::new(),
+                        sub: format!("{} {}", self.settings.folders.len(), tr("папок под наблюдением", "folders watched")),
+                        scale: if running { format!("{:.0}/{}", self.rate, tr("с", "s")) } else { String::new() },
+                        series: Some((&self.files_s, rate_scale)),
+                    },
+                    Metric {
+                        label: tr("Объём", "Size"),
+                        color: PALETTE[2],
+                        big: size_n,
+                        unit: size_u,
+                        sub: format!("{} {}", tr("индекс", "index"), human_size(self.stats.db_bytes)),
+                        scale: String::new(),
+                        series: None,
+                    },
+                    Metric {
+                        label: tr("Поиск", "Search"),
+                        color: PALETTE[1],
+                        big: ms_big,
+                        unit: ms_unit,
+                        sub: format!("{} {found}", tr("найдено:", "found:")),
+                        scale: String::new(),
+                        series: Some((&self.ms_s, ms_scale)),
+                    },
+                    Metric {
+                        label: tr("Индексация", "Indexing"),
+                        color: PALETTE[3],
+                        big: idx_big,
+                        unit: idx_unit,
+                        sub: idx_sub,
+                        scale: String::new(),
+                        series: Some((&self.idx_s, 1.0)),
+                    },
+                ],
+            );
+        });
+    }
+
+    fn status_bar(&mut self, ui: &mut egui::Ui) {
+        let p = pal();
+        egui::Panel::bottom("note").frame(egui::Frame::new().fill(p.side).inner_margin(egui::Margin::symmetric(16, 6))).show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(muted(format!("v{}", config::VERSION)));
+                ui.label(muted("·"));
+                ui.label(muted(format!("{} {}", self.stats.files, tr("файлов", "files"))));
+                ui.label(muted("·"));
+                let (text, bad) = &self.note;
+                ui.label(
+                    RichText::new(if text.is_empty() {
+                        tr("Всё остаётся на вашем компьютере.", "Everything stays on your computer.")
+                    } else {
+                        text.as_str()
+                    })
+                    .color(if *bad { p.warn } else { p.muted }),
+                );
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if self.index.running() {
+                        let (d, t, _) = self.index.progress();
+                        let bar = if t > 0 { egui::ProgressBar::new((d as f32 / t as f32).min(1.0)) } else { egui::ProgressBar::new(0.0).animate(true) };
+                        ui.add(bar.desired_width(140.0).desired_height(8.0).corner_radius(3).fill(p.accent));
+                    }
+                });
+            });
+        });
+    }
+}
+
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         super::theme::sync(&ctx);
         self.poll(&ctx);
-        self.side(ui, &ctx);
-        egui::Panel::bottom("note").frame(egui::Frame::new().fill(pal().side).inner_margin(egui::Margin::symmetric(16, 8))).show(ui, |ui| {
-            let (text, bad) = &self.note;
-            ui.label(
-                RichText::new(if text.is_empty() {
-                    tr("Всё остаётся на вашем компьютере.", "Everything stays on your computer.")
-                } else {
-                    text.as_str()
-                })
-                .color(if *bad { pal().warn } else { pal().muted }),
-            );
-        });
-        egui::CentralPanel::default().frame(egui::Frame::new().fill(pal().bg).inner_margin(18.0)).show(ui, |ui| {
-            self.update_banner(ui, &ctx);
-            let mut cx = Cx {
-                ctx: &ctx,
-                settings: &mut self.settings,
-                db: &mut self.db,
-                note: &mut self.note,
-                prompt: &mut self.prompt,
-                data_gen: &mut self.data_gen,
-                settings_dirty: &mut self.settings_dirty,
-                start_index: &mut self.start_index,
-            };
-            match self.tab {
-                Tab::Search => self.search.ui(ui, &mut cx),
-                Tab::Dupes => self.dupes.ui(ui, &mut cx),
-                Tab::Disk => self.disk.ui(ui, &mut cx),
-                Tab::Rules => self.rules.ui(ui, &mut cx),
-                Tab::Index | Tab::Settings => {
-                    let busy = self.index.running();
-                    if self.set.ui(ui, &mut cx, self.tab == Tab::Index, busy, &self.stats) {
-                        self.begin_check(&ctx, true);
+        self.sample();
+        self.header(ui);
+        self.band(ui);
+        self.status_bar(ui);
+        egui::CentralPanel::default().frame(egui::Frame::new().fill(pal().bg).inner_margin(egui::Margin { left: 14, right: 14, top: 6, bottom: 12 })).show(
+            ui,
+            |ui| {
+                fx::enter(ui, self.tab as u64);
+                self.update_banner(ui, &ctx);
+                let mut cx = Cx {
+                    ctx: &ctx,
+                    settings: &mut self.settings,
+                    db: &mut self.db,
+                    note: &mut self.note,
+                    prompt: &mut self.prompt,
+                    data_gen: &mut self.data_gen,
+                    settings_dirty: &mut self.settings_dirty,
+                    start_index: &mut self.start_index,
+                };
+                match self.tab {
+                    Tab::Search => self.search.ui(ui, &mut cx),
+                    Tab::Dupes => self.dupes.ui(ui, &mut cx),
+                    Tab::Disk => self.disk.ui(ui, &mut cx),
+                    Tab::Rules => self.rules.ui(ui, &mut cx),
+                    Tab::Index | Tab::Settings => {
+                        let busy = self.index.running();
+                        if self.set.ui(ui, &mut cx, self.tab == Tab::Index, busy, &self.stats) {
+                            self.begin_check(&ctx, true);
+                        }
                     }
                 }
-            }
-        });
+            },
+        );
         self.prompt_window(&ctx);
         self.whats_new_window(&ctx);
     }

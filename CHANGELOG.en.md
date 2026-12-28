@@ -2,6 +2,10 @@
 
 Full history in Russian: [CHANGELOG.md](CHANGELOG.md).
 
+## 2.2.0
+- The window is rebuilt after Argus: icon tabs on top (the selected one expands its label with an accent underline), a row of live cards below (Files, Size, Search, Indexing) with a big number and a smoothly moving chart. The last search time and the indexing speed are visible at once.
+- Search results have a file type icon, size and date in a monospaced font; the details panel on the right fades in. A status bar at the bottom shows the version, file count and indexing progress. Tabs open with a smooth fade.
+
 ## 2.1.0
 - New look in the style of Windows 11 (Fluent), like the Argus task manager. Light and dark themes follow the system and switch on the fly, the accent color comes from Windows settings. Segoe UI Variable font. 4 and 8 pixel corners, cards with a thin border.
 - The selected menu item and the selected search result are highlighted with the accent color and a bar on the left. Charts and bars on the disk map use category colors.

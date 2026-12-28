@@ -3,6 +3,8 @@
 mod app;
 mod disk;
 mod dupes;
+mod fx;
+mod icons;
 mod jobs;
 mod rules;
 mod search;

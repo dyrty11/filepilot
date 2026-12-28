@@ -261,23 +261,6 @@ pub fn muted(text: impl Into<String>) -> RichText {
     RichText::new(text.into()).color(cur().muted)
 }
 
-/// Пункт меню слева: выбранный получает акцентную заливку и полоску (3 px), остальные подсвечиваются при наведении.
-pub fn nav_item(ui: &mut egui::Ui, selected: bool, label: &str, width: f32) -> egui::Response {
-    let p = cur();
-    let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, 36.0), egui::Sense::click());
-    let t = ui.ctx().animate_bool_with_time(resp.id, resp.hovered() || selected, 0.12);
-    let fill = if selected { p.accent_soft } else { Color32::from_rgba_unmultiplied(p.hover.r(), p.hover.g(), p.hover.b(), (t * 255.0) as u8) };
-    ui.painter().rect_filled(rect, 4, fill);
-    if selected {
-        let bar = egui::Rect::from_min_size(rect.left_center() - egui::vec2(-3.0, 10.0), egui::vec2(3.0, 20.0));
-        ui.painter().rect_filled(bar, 2, p.accent);
-    }
-    let color = if selected { p.text } else { p.text2 };
-    let galley = ui.painter().layout(label.to_string(), egui::FontId::proportional(15.0), color, rect.width() - 24.0);
-    ui.painter().galley(rect.left_center() + egui::vec2(14.0, -galley.size().y / 2.0), galley, color);
-    resp
-}
-
 /// Тонкая полоска справа от выбранной строки списка.
 pub fn selection_bar(ui: &egui::Ui, rect: egui::Rect) {
     let bar = egui::Rect::from_min_size(rect.left_center() - egui::vec2(-3.0, 14.0), egui::vec2(3.0, 28.0));
