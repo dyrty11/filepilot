@@ -2,6 +2,10 @@
 
 Full history in Russian: [CHANGELOG.md](CHANGELOG.md).
 
+## 2.2.1
+- File sizes in the English interface now use KB, MB, GB (they were КБ, МБ, ГБ).
+- The FilePilotInstaller.exe installer follows the program window style: a start screen, setup, live speed cards while downloading, light and dark theme.
+
 ## 2.2.0
 - The window is rebuilt after Argus: icon tabs on top (the selected one expands its label with an accent underline), a row of live cards below (Files, Size, Search, Indexing) with a big number and a smoothly moving chart. The last search time and the indexing speed are visible at once.
 - Search results have a file type icon, size and date in a monospaced font; the details panel on the right fades in. A status bar at the bottom shows the version, file count and indexing progress. Tabs open with a smooth fade.

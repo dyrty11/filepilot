@@ -202,9 +202,9 @@ impl SearchTab {
                 ui.label(tr("Расширения", "Extensions"));
                 changed |= ui.add(egui::TextEdit::singleline(&mut self.exts).hint_text("pdf, docx").desired_width(130.0)).changed();
                 ui.label(tr("Размер от", "Size from"));
-                changed |= ui.add(egui::DragValue::new(&mut self.min_kb).range(0..=100_000_000).suffix(" КБ")).changed();
+                changed |= ui.add(egui::DragValue::new(&mut self.min_kb).range(0..=100_000_000).suffix(tr(" КБ", " KB"))).changed();
                 ui.label(tr("до", "to"));
-                changed |= ui.add(egui::DragValue::new(&mut self.max_kb).range(0..=100_000_000).suffix(" КБ")).changed();
+                changed |= ui.add(egui::DragValue::new(&mut self.max_kb).range(0..=100_000_000).suffix(tr(" КБ", " KB"))).changed();
                 ui.label(tr("Старше", "Older than"));
                 changed |= ui.add(egui::DragValue::new(&mut self.older).range(0..=36500).suffix(tr(" дн", " d"))).changed();
                 ui.label(tr("Свежее", "Newer than"));

@@ -77,7 +77,7 @@ impl DupesTab {
         let running = self.job.running();
         ui.horizontal(|ui| {
             ui.label(tr("Файлы от", "Files from"));
-            ui.add_enabled(!running, egui::DragValue::new(&mut self.min_kb).range(0..=10_000_000).suffix(" КБ"));
+            ui.add_enabled(!running, egui::DragValue::new(&mut self.min_kb).range(0..=10_000_000).suffix(tr(" КБ", " KB")));
             ui.add_enabled(!running, egui::Checkbox::new(&mut self.any_ext, tr("искать среди разных форматов", "match across formats")));
             if running {
                 let (d, t, _) = self.job.progress();

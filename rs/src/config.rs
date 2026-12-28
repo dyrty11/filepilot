@@ -146,10 +146,12 @@ pub fn ensure_dirs() {
 }
 
 pub fn human_size(n: u64) -> String {
-    const U: [&str; 5] = ["Б", "КБ", "МБ", "ГБ", "ТБ"];
+    const RU: [&str; 5] = ["Б", "КБ", "МБ", "ГБ", "ТБ"];
+    const EN: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
+    let units = if crate::i18n::is_en() { EN } else { RU };
     let mut x = n as f64;
-    for (i, u) in U.iter().enumerate() {
-        if x < 1024.0 || i == U.len() - 1 {
+    for (i, u) in units.iter().enumerate() {
+        if x < 1024.0 || i == units.len() - 1 {
             return if i == 0 { format!("{} {u}", x as u64) } else { format!("{x:.1} {u}") };
         }
         x /= 1024.0;
