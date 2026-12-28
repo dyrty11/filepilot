@@ -29,6 +29,12 @@ pub enum Icon {
     Archive,
     Code,
     Folder,
+    Download,
+    Shield,
+    Check,
+    Cross,
+    Trash,
+    Package,
 }
 
 /// Рисует значок в квадрате со стороной `size` вокруг `c`. Контур 1.5 px при размере 18.
@@ -165,6 +171,35 @@ pub fn draw(p: &Painter, icon: Icon, c: Pos2, size: f32, color: Color32) {
         }
         Icon::Folder => {
             p.add(Shape::closed_line(vec![pt(-8.0, -5.5), pt(-2.5, -5.5), pt(-0.5, -3.0), pt(8.0, -3.0), pt(8.0, 6.0), pt(-8.0, 6.0)], st));
+        }
+        Icon::Download => {
+            line((0.0, -8.0), (0.0, 3.5));
+            p.add(Shape::line(vec![pt(-4.5, -1.0), pt(0.0, 4.0), pt(4.5, -1.0)], st));
+            p.add(Shape::line(vec![pt(-7.5, 5.0), pt(-7.5, 8.0), pt(7.5, 8.0), pt(7.5, 5.0)], st));
+        }
+        Icon::Shield => {
+            p.add(Shape::closed_line(vec![pt(0.0, -8.5), pt(7.0, -5.5), pt(7.0, 1.0), pt(0.0, 8.5), pt(-7.0, 1.0), pt(-7.0, -5.5)], st));
+            p.add(Shape::line(vec![pt(-3.0, 0.0), pt(-0.8, 2.5), pt(3.5, -2.5)], st));
+        }
+        Icon::Check => {
+            p.add(Shape::line(vec![pt(-6.5, 0.5), pt(-2.0, 5.0), pt(6.5, -4.5)], Stroke::new((2.0 * k).max(1.2), color)));
+        }
+        Icon::Cross => {
+            let s2 = Stroke::new((2.0 * k).max(1.2), color);
+            p.line_segment([pt(-5.5, -5.5), pt(5.5, 5.5)], s2);
+            p.line_segment([pt(-5.5, 5.5), pt(5.5, -5.5)], s2);
+        }
+        Icon::Trash => {
+            line((-7.0, -5.0), (7.0, -5.0));
+            line((-2.5, -5.0), (-2.5, -7.5));
+            line((2.5, -5.0), (2.5, -7.5));
+            line((-2.5, -7.5), (2.5, -7.5));
+            p.add(Shape::line(vec![pt(-5.5, -2.5), pt(-4.5, 8.0), pt(4.5, 8.0), pt(5.5, -2.5)], st));
+        }
+        Icon::Package => {
+            p.add(Shape::closed_line(vec![pt(0.0, -8.0), pt(7.5, -4.0), pt(7.5, 4.5), pt(0.0, 8.5), pt(-7.5, 4.5), pt(-7.5, -4.0)], st));
+            p.add(Shape::line(vec![pt(-7.5, -4.0), pt(0.0, 0.5), pt(7.5, -4.0)], st));
+            line((0.0, 0.5), (0.0, 8.5));
         }
         Icon::List => {
             for y in [-5.0, 0.0, 5.0] {
