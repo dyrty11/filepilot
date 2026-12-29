@@ -2,6 +2,10 @@
 
 Full history in Russian: [CHANGELOG.md](CHANGELOG.md).
 
+## 2.3.0
+- Update dialog in the Argus style: "Current version" and "New version" cards, download size, SHA-256 verification, GitHub as the source, release notes and the buttons "View on GitHub", "Install and restart", "Later", "Skip this version". A progress bar while installing, then "Restart".
+- "What's new" after an update looks the same: the version before the update, the current version and the changes from the changelog.
+
 ## 2.2.1
 - File sizes in the English interface now use KB, MB, GB (they were КБ, МБ, ГБ).
 - The FilePilotInstaller.exe installer follows the program window style: a start screen, setup, live speed cards while downloading, light and dark theme.

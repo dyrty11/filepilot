@@ -3,6 +3,7 @@
 use super::fx::{self, Metric, Series};
 use super::icons::Icon;
 use super::theme::*;
+use super::update_ui;
 use super::{disk, dupes, jobs::Job, rules, search, settings_tab, shell};
 use eframe::egui::{self, RichText};
 use filepilot::changelog::{self, Entry};
@@ -93,6 +94,10 @@ pub struct App {
     manual_check: bool,
     new_release: Option<Release>,
     restart: bool,
+    /// Окно обновления закрыто кнопкой «Позже».
+    later: bool,
+    /// Прежняя версия для окна «Что нового».
+    news_from: String,
     whats_new: Vec<Entry>,
     tray: Option<super::tray::Tray>,
     hotkey: Option<Hotkey>,
@@ -134,6 +139,13 @@ impl App {
         let start_index = (settings.auto_index && !settings.folders.is_empty()) || db.needs_rebuild;
         // после обновления один раз показываем, что изменилось; при первой установке окно не нужно
         let whats_new = changelog::since(changelog_text(), &settings.last_seen_version, config::VERSION, 5);
+        let mut news_from = settings.last_seen_version.clone();
+        let mut whats_new = whats_new;
+        if std::env::var("FILEPILOT_NEWS").is_ok() {
+            // Только для снимков экрана.
+            whats_new = changelog::since(changelog_text(), "2.1.9", config::VERSION, 3);
+            news_from = "2.1.9".into();
+        }
         if settings.last_seen_version != config::VERSION {
             settings.last_seen_version = config::VERSION.to_string();
             let _ = settings.save();
@@ -162,8 +174,17 @@ impl App {
             check: Job::default(),
             install: Job::default(),
             manual_check: false,
-            new_release: None,
+            new_release: std::env::var("FILEPILOT_FAKE_UPDATE").ok().map(|_| Release {
+                version: "9.9.9".into(),
+                notes: "## Что нового\n- Пример строки из журнала изменений.\n- Ещё одна строка с описанием.".into(),
+                zip_url: String::new(),
+                sums_url: String::new(),
+                size: 14_680_064,
+                date: "2026-12-29".into(),
+            }),
             restart: false,
+            later: false,
+            news_from,
             tray: None,
             hotkey: None,
             tray_on: false,
@@ -319,83 +340,117 @@ impl App {
         }
     }
 
-    fn update_banner(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
-        if self.restart {
-            card().fill(pal().accent_soft).inner_margin(12.0).show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new(tr("Обновление установлено. Перезапустите программу.", "Update installed. Restart the program.")).strong());
-                    if ui.add(primary(tr("Перезапустить", "Restart"))).clicked() {
-                        if let Some(exe) = update::exe_path() {
-                            let _ = std::process::Command::new(exe).spawn();
-                        }
-                        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-                    }
-                });
-            });
-            ui.add_space(6.0);
-            return;
-        }
-        let Some(rel) = self.new_release.clone() else { return };
+    /// Окно обновления в стиле Argus: плашки версий, размер, SHA-256, примечания, кнопки.
+    fn update_dialog(&mut self, ctx: &egui::Context) -> bool {
+        use super::update_ui::{Dialog, Reply};
+        let en = i18n::is_en();
+        let logo = self.logo.clone();
         let installing = self.install.running();
-        card().fill(pal().accent_soft).inner_margin(12.0).show(ui, |ui| {
-            ui.horizontal_wrapped(|ui| {
-                ui.label(RichText::new(format!("{} {}", tr("Доступна версия", "Version available:"), rel.version)).strong());
-                if installing {
-                    ui.add(egui::Spinner::new());
-                    ui.label(tr("Скачиваю и проверяю…", "Downloading and verifying…"));
-                } else {
-                    if ui.add(primary(tr("Обновить", "Update"))).clicked() {
-                        let r = rel.clone();
-                        self.install.start(ctx, move |_, _| update::install(&r));
-                    }
-                    if ui.add(pill(tr("Пропустить версию", "Skip this version"))).clicked() {
-                        self.settings.skipped_version = rel.version.clone();
-                        self.settings_dirty = true;
-                        self.new_release = None;
-                    }
-                    if ui.add(pill(tr("Позже", "Later"))).clicked() {
-                        self.new_release = None;
-                    }
-                }
-            });
-            if !rel.notes.trim().is_empty() {
-                ui.label(muted(super::widgets::clip(rel.notes.trim(), 300)));
+        let rel = self.new_release.clone();
+        if (!self.restart && rel.is_none()) || (self.later && !installing) {
+            return false;
+        }
+        let done = self.restart;
+        let ver = rel.as_ref().map(|r| r.version.clone()).unwrap_or_else(|| self.settings.last_seen_version.clone());
+        let mut facts = Vec::new();
+        if let (Some(r), false) = (&rel, done) {
+            let size = update_ui::megabytes(r.size, en);
+            if !size.is_empty() {
+                facts.push((Icon::Download, size, false));
             }
-        });
-        ui.add_space(6.0);
+            facts.push((Icon::Shield, tr("Сумма SHA-256 проверяется", "SHA-256 is verified").to_string(), true));
+            facts.push((Icon::Code, tr("Источник: GitHub", "Source: GitHub").to_string(), false));
+        }
+        let notes = rel.as_ref().map(|r| r.notes.clone()).unwrap_or_default();
+        let d = Dialog {
+            icon: logo.as_ref(),
+            title: if done {
+                format!("FilePilot {ver} {}", tr("установлен", "is installed"))
+            } else {
+                format!("FilePilot {ver} {}", tr("готов", "is ready"))
+            },
+            subtitle: match rel.as_ref().map(|r| r.date.as_str()) {
+                Some(date) if !date.is_empty() => format!("{} · {date}", tr("Стабильная версия", "Stable release")),
+                _ => tr("Стабильная версия", "Stable release").to_string(),
+            },
+            from_label: tr("Текущая версия", "Current version").into(),
+            from: config::VERSION.into(),
+            to_label: tr("Новая версия", "New version").into(),
+            to: ver.clone(),
+            facts,
+            notes: &notes,
+            busy: installing.then(|| tr("Скачиваю и проверяю…", "Downloading and verifying…").to_string()),
+            primary: (!installing).then(|| {
+                if done {
+                    tr("Перезапустить", "Restart").to_string()
+                } else {
+                    tr("Установить и перезапустить", "Install and restart").to_string()
+                }
+            }),
+            secondary: (!installing).then(|| tr("Позже", "Later").to_string()),
+            tertiary: (!installing && !done).then(|| tr("Пропустить версию", "Skip this version").to_string()),
+            link: Some(tr("Посмотреть на GitHub", "View on GitHub").to_string()),
+        };
+        match update_ui::show(ctx, &d) {
+            Reply::Primary => {
+                if done {
+                    if let Some(exe) = update::exe_path() {
+                        let _ = std::process::Command::new(exe).spawn();
+                    }
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                } else if let Some(r) = rel {
+                    self.install.start(ctx, move |_, _| update::install(&r));
+                }
+            }
+            Reply::Secondary => self.later = true,
+            Reply::Tertiary => {
+                if let Some(r) = rel {
+                    self.settings.skipped_version = r.version.clone();
+                    self.settings_dirty = true;
+                    self.new_release = None;
+                }
+            }
+            Reply::Link => ctx.open_url(egui::OpenUrl::new_tab(format!("https://github.com/dyrty11/filepilot/releases/tag/v{ver}"))),
+            Reply::None => {}
+        }
+        true
     }
 
+    /// «Что нового» после обновления: до и после, изменения из журнала.
     fn whats_new_window(&mut self, ctx: &egui::Context) {
+        use super::update_ui::{Dialog, Reply};
         if self.whats_new.is_empty() {
             return;
         }
-        let mut open = true;
-        let mut close = false;
-        egui::Window::new(tr("Что нового", "What's new"))
-            .collapsible(false)
-            .resizable(false)
-            .open(&mut open)
-            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
-            .show(ctx, |ui| {
-                ui.set_width(520.0);
-                egui::ScrollArea::vertical().max_height(380.0).show(ui, |ui| {
-                    for e in &self.whats_new {
-                        ui.label(RichText::new(format!("{} {}", tr("Версия", "Version"), e.version)).size(16.0).strong());
-                        for l in &e.lines {
-                            ui.horizontal_top(|ui| {
-                                ui.label("•");
-                                ui.add(egui::Label::new(l.as_str()).wrap());
-                            });
-                        }
-                        ui.add_space(10.0);
-                    }
-                });
-                if ui.add(primary(tr("Понятно", "Got it"))).clicked() {
-                    close = true;
-                }
-            });
-        if !open || close {
-            self.whats_new.clear();
+        let mut notes = String::new();
+        for e in &self.whats_new {
+            notes.push_str(&format!("## {} {}\n", tr("Версия", "Version"), e.version));
+            for l in &e.lines {
+                notes.push_str(&format!("- {l}\n"));
+            }
+            notes.push('\n');
+        }
+        let from = if self.news_from.is_empty() { "-".to_string() } else { self.news_from.clone() };
+        let d = Dialog {
+            icon: self.logo.as_ref(),
+            title: format!("{} FilePilot {}", tr("Что нового в", "What's new in"), config::VERSION),
+            subtitle: tr("Программа обновлена", "The app was updated").to_string(),
+            from_label: tr("До обновления", "Before the update").into(),
+            from,
+            to_label: tr("Текущая версия", "Current version").into(),
+            to: config::VERSION.into(),
+            facts: Vec::new(),
+            notes: &notes,
+            busy: None,
+            primary: Some(tr("Закрыть", "Close").to_string()),
+            secondary: None,
+            tertiary: None,
+            link: Some(tr("Посмотреть на GitHub", "View on GitHub").to_string()),
+        };
+        match update_ui::show(ctx, &d) {
+            Reply::Primary => self.whats_new.clear(),
+            Reply::Link => ctx.open_url(egui::OpenUrl::new_tab(format!("https://github.com/dyrty11/filepilot/releases/tag/v{}", config::VERSION))),
+            _ => {}
         }
     }
 
@@ -709,7 +764,6 @@ impl eframe::App for App {
             ui,
             |ui| {
                 fx::enter(ui, self.tab as u64);
-                self.update_banner(ui, &ctx);
                 let mut cx = Cx {
                     ctx: &ctx,
                     settings: &mut self.settings,
@@ -735,7 +789,9 @@ impl eframe::App for App {
             },
         );
         self.prompt_window(&ctx);
-        self.whats_new_window(&ctx);
+        if !self.update_dialog(&ctx) {
+            self.whats_new_window(&ctx);
+        }
     }
 }
 

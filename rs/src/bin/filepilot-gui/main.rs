@@ -12,6 +12,7 @@ mod settings_tab;
 mod shell;
 mod theme;
 mod tray;
+mod update_ui;
 mod widgets;
 
 fn main() -> eframe::Result {

@@ -26,3 +26,5 @@ Windows-приложение (Rust, egui/eframe 0.38, MIT), владелец dyr
 
 ## Не сделано
 - Подпись exe, проверка на настоящей Windows (в том числе перенос большого старого индекса и блокировки файлов tantivy на Windows).
+
+- Окно обновления и «Что нового» (2.3.0, как у Argus): `rs/src/bin/filepilot-gui/update_ui.rs` (тот же файл, что в MacroPilot, `theme::pal` вместо `cur`), вызов `update_dialog`/`whats_new_window` в `app.rs`. Кнопки: «Установить и перезапустить», «Позже», «Пропустить версию». Снимки: `FILEPILOT_FAKE_UPDATE=1`, `FILEPILOT_NEWS=1`. `update::Release` с `size` и `date`.
