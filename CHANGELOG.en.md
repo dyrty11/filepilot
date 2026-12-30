@@ -2,6 +2,10 @@
 
 Full history in Russian: [CHANGELOG.md](CHANGELOG.md).
 
+## 2.4.0
+- After you press "Later" in the update dialog, an "Install X" button stays in the status bar.
+- When the app updates itself, the installer shows a small window: "Updating FilePilot...", a thin progress bar and a line about the current step (download, SHA-256 check, file replacement). It closes by itself; on an error it has a "Close" button and the log.
+
 ## 2.3.0
 - Update dialog in the Argus style: "Current version" and "New version" cards, download size, SHA-256 verification, GitHub as the source, release notes and the buttons "View on GitHub", "Install and restart", "Later", "Skip this version". A progress bar while installing, then "Restart".
 - "What's new" after an update looks the same: the version before the update, the current version and the changes from the changelog.

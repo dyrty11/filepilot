@@ -631,6 +631,24 @@ impl App {
                     ],
                 );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let pending = match (&self.new_release, self.restart) {
+                        (_, true) if self.later => Some(tr("Перезапустить для обновления", "Restart to update").to_string()),
+                        (Some(r), false) if self.later => Some(format!("{} {}", tr("Установить", "Install"), r.version)),
+                        _ => None,
+                    };
+                    if let Some(t) = pending {
+                        if ui
+                            .add(
+                                egui::Button::new(RichText::new(t).size(12.0).strong().color(p.accent))
+                                    .fill(p.accent_soft)
+                                    .stroke(egui::Stroke::NONE)
+                                    .corner_radius(10),
+                            )
+                            .clicked()
+                        {
+                            self.later = false;
+                        }
+                    }
                     if self.index.running() {
                         if ui.add(pill(tr("Остановить", "Stop"))).clicked() {
                             self.index.stop();
