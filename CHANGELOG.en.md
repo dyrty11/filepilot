@@ -2,6 +2,10 @@
 
 Full history in Russian: [CHANGELOG.md](CHANGELOG.md).
 
+## 2.5.0
+- Update check on every start, in the background. When a new version is out, an "Install X" button appears in the status bar; it opens the dialog with the release notes. The dialog no longer pops up by itself.
+- Simpler releases: five files instead of eight (`FilePilotSetup.exe` installer, `FilePilot-Portable.zip`, `FilePilot-App.zip` for self-update, `fp.exe`, `SHA256SUMS.txt`).
+
 ## 2.4.0
 - After you press "Later" in the update dialog, an "Install X" button stays in the status bar.
 - When the app updates itself, the installer shows a small window: "Updating FilePilot...", a thin progress bar and a line about the current step (download, SHA-256 check, file replacement). It closes by itself; on an error it has a "Close" button and the log.

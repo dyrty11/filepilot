@@ -96,6 +96,8 @@ pub struct App {
     restart: bool,
     /// Окно обновления закрыто кнопкой «Позже».
     later: bool,
+    /// Проверка при запуске уже сделана.
+    update_checked: bool,
     /// Прежняя версия для окна «Что нового».
     news_from: String,
     whats_new: Vec<Entry>,
@@ -183,7 +185,9 @@ impl App {
                 date: "2026-12-29".into(),
             }),
             restart: false,
-            later: false,
+            // окно обновления открывается по кнопке в строке состояния, а не само
+            later: true,
+            update_checked: false,
             news_from,
             tray: None,
             hotkey: None,
@@ -311,9 +315,13 @@ impl App {
     }
 
     fn poll_updates(&mut self, ctx: &egui::Context) {
-        if self.settings.check_updates && self.settings.last_update_check == 0.0
-            || (self.settings.check_updates && config::now() - self.settings.last_update_check > 86400.0 && !self.check.running() && self.new_release.is_none())
+        // проверка при каждом запуске в фоне, дальше раз в сутки, пока окно открыто
+        if self.settings.check_updates
+            && !self.check.running()
+            && self.new_release.is_none()
+            && (!self.update_checked || config::now() - self.settings.last_update_check > 86400.0)
         {
+            self.update_checked = true;
             if std::env::var_os("FILEPILOT_NO_UPDATE_CHECK").is_none() {
                 self.begin_check(ctx, false);
             } else {

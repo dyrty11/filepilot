@@ -1,7 +1,6 @@
 name: Релиз Rust-версии
 # Запуск вручную: вводится версия (она должна совпадать с rs/Cargo.toml). Собирает FilePilot.exe, архивы, свой установщик и создаёт релиз.
-# Установщик под именами FilePilotSetup-X.Y.Z.exe и FilePilotSetup.exe нужен, чтобы старая версия программы обновилась сама:
-# она скачивает именно это имя и запускает с флагами Inno Setup (/SILENT /CLOSEAPPLICATIONS /NORESTART /RELAUNCH=1).
+# В релизе пять файлов: FilePilotSetup.exe (установщик), FilePilot-Portable.zip, FilePilot-App.zip (для самообновления), fp.exe и SHA256SUMS.txt.
 on:
   workflow_dispatch:
     inputs:
@@ -56,16 +55,14 @@ jobs:
           export INSTALLER_APP=filepilot INSTALLER_VERSION="$VER" INSTALLER_ICON="$GITHUB_WORKSPACE/assets/icon.ico"
           cargo test --release --manifest-path pilot-src/installer/Cargo.toml --lib
           cargo build --release --manifest-path pilot-src/installer/Cargo.toml
-          cp pilot-src/installer/target/release/pilot-setup.exe "dist/FilePilotSetup-$VER.exe"
           cp pilot-src/installer/target/release/pilot-setup.exe dist/FilePilotSetup.exe
-          cp pilot-src/installer/target/release/pilot-setup.exe dist/FilePilotInstaller.exe
       - name: Контрольные суммы и описание
         shell: bash
         env:
           VER: ${{ inputs.version }}
         run: |
           cd dist
-          sha256sum FilePilot-App.zip FilePilot-Portable.zip "FilePilotSetup-$VER.exe" FilePilotSetup.exe FilePilotInstaller.exe fp.exe > SHA256SUMS.txt
+          sha256sum FilePilot-App.zip FilePilot-Portable.zip FilePilotSetup.exe fp.exe > SHA256SUMS.txt
           cat SHA256SUMS.txt
           cd ..
           PYTHONUTF8=1 python scripts/release_notes.py "$VER" > dist/notes.md
@@ -75,5 +72,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VER: ${{ inputs.version }}
         run: |
-          gh release create "v$VER" dist/FilePilot-App.zip dist/FilePilot-Portable.zip "dist/FilePilotSetup-$VER.exe" dist/FilePilotSetup.exe dist/FilePilotInstaller.exe dist/fp.exe dist/SHA256SUMS.txt \
+          gh release create "v$VER" dist/FilePilot-App.zip dist/FilePilot-Portable.zip dist/FilePilotSetup.exe dist/fp.exe dist/SHA256SUMS.txt \
             --title "FilePilot $VER" --notes-file dist/notes.md --target "$GITHUB_SHA" --latest

@@ -216,7 +216,7 @@ impl SettingsTab {
                 }
             }
             ui.horizontal(|ui| {
-                if ui.checkbox(&mut cx.settings.check_updates, tr("Проверять обновления раз в сутки", "Check for updates daily")).changed()
+                if ui.checkbox(&mut cx.settings.check_updates, tr("Проверять обновления при запуске", "Check for updates on start")).changed()
                 {
                     *cx.settings_dirty = true;
                 }
