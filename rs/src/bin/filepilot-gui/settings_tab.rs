@@ -236,6 +236,16 @@ impl SettingsTab {
                 ui.label(muted(tr("Переносной режим: данные лежат рядом с программой.", "Portable mode: data lives next to the program.")));
             }
             ui.horizontal(|ui| {
+                if ui
+                    .add(pill(tr("Сообщить о проблеме", "Report a problem")))
+                    .on_hover_text(tr(
+                        "Откроет страницу GitHub с уже заполненной версией и системой",
+                        "Opens a GitHub page with the version and system filled in",
+                    ))
+                    .clicked()
+                {
+                    shell::open(&filepilot::report::issue_url("dyrty11/filepilot", "FilePilot", config::VERSION));
+                }
                 if ui.add(pill(tr("Сайт", "Website"))).clicked() {
                     shell::open(config::SITE_URL);
                 }

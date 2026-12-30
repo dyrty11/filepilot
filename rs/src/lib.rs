@@ -12,6 +12,7 @@ pub mod fts;
 pub mod hash;
 pub mod i18n;
 pub mod indexer;
+pub mod report;
 pub mod rules;
 pub mod scan;
 pub mod search;

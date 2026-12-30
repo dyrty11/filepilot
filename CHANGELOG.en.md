@@ -2,6 +2,9 @@
 
 Full history in Russian: [CHANGELOG.md](CHANGELOG.md).
 
+## 2.6.0
+- A "Report a problem" button in settings: opens a new GitHub issue with the version, system and window language already filled in.
+
 ## 2.5.0
 - Update check on every start, in the background. When a new version is out, an "Install X" button appears in the status bar; it opens the dialog with the release notes. The dialog no longer pops up by itself.
 - Simpler releases: five files instead of eight (`FilePilotSetup.exe` installer, `FilePilot-Portable.zip`, `FilePilot-App.zip` for self-update, `fp.exe`, `SHA256SUMS.txt`).
