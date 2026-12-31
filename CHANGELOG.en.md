@@ -2,6 +2,9 @@
 
 Full history in Russian: [CHANGELOG.md](CHANGELOG.md).
 
+## 2.6.1
+- The "Install X" button at the top of the window is easier to see: solid accent fill.
+
 ## 2.6.0
 - A "Report a problem" button in settings: opens a new GitHub issue with the version, system and window language already filled in.
 

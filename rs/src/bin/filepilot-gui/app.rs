@@ -647,10 +647,11 @@ impl App {
                     if let Some(t) = pending {
                         if ui
                             .add(
-                                egui::Button::new(RichText::new(t).size(12.0).strong().color(p.accent))
-                                    .fill(p.accent_soft)
+                                egui::Button::new(RichText::new(t).size(13.0).strong().color(p.on_accent))
+                                    .fill(p.accent)
                                     .stroke(egui::Stroke::NONE)
-                                    .corner_radius(10),
+                                    .corner_radius(10)
+                                    .min_size(egui::vec2(0.0, 24.0)),
                             )
                             .clicked()
                         {
