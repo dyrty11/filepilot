@@ -2,6 +2,9 @@
 
 Full history in Russian: [CHANGELOG.md](CHANGELOG.md).
 
+## 2.6.2
+- Ctrl+C and Ctrl+V work again in the search box and other fields (the window's clipboard support was switched off).
+
 ## 2.6.1
 - The "Install X" button at the top of the window is easier to see: solid accent fill.
 
